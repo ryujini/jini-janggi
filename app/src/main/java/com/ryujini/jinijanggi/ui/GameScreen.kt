@@ -107,7 +107,9 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                     .weight(1f)
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
-                val boardWidth = minOf(maxWidth * 0.99f, maxHeight * 0.92f)
+                // 판 비율(9:10)을 지키면서 주어진 영역을 넘지 않게 계산합니다.
+                val boardH = minOf(maxHeight, maxWidth / 0.9f)
+                val boardW = boardH * 0.9f
                 JanggiBoardView(
                     board = game.board,
                     selected = game.selected,
@@ -121,7 +123,7 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                     anim = animUi,
                     onTap = { game.onSquare(it) },
                     modifier = Modifier
-                        .size(boardWidth, boardWidth / 0.9f)
+                        .size(boardW, boardH)
                         .align(Alignment.Center)
                 )
             }
