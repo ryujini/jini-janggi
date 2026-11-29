@@ -380,10 +380,8 @@ class GameController(context: Context) {
         // 되돌린 자리 이후의 수를 기록에서도 지웁니다(무르기 여러 번 해도 어긋나지 않게).
         while (moves.size > history.size) moves.removeAt(moves.size - 1)
         notice = "무르기 했습니다"
-        if (!inGame) {
-            inGame = true
-            startClock()
-        }
+        inGame = true
+        startClock()
         updateCheck(silent = true)
         persistGame()
     }
@@ -391,6 +389,8 @@ class GameController(context: Context) {
     fun resign() {
         if (!inGame || status.over) return
         generation++
+        // 기권도 한 판의 결과이므로 이 세대의 대국을 기록에 남깁니다.
+        recordedGeneration = generation
         thinking = false
         endGame(
             GameStatus(

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  단위 테스트(Robolectric)에서 Compose 화면을 띄우기 위한 빈 Activity 입니다.
+  debug 빌드에만 들어가며 release APK 에는 포함되지 않습니다.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name="androidx.activity.ComponentActivity"
+            android:exported="false" />
+    </application>
+</manifest>

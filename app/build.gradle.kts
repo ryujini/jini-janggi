@@ -68,6 +68,16 @@ android {
         }
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Robolectric 이 임시 파일·의존성 jar 를 쓸 수 있는 확실한 위치를 지정합니다.
+            val tmp = layout.buildDirectory.dir("test-tmp").get().asFile.apply { mkdirs() }
+            it.systemProperty("java.io.tmpdir", tmp.absolutePath)
+            it.systemProperty("user.home", tmp.absolutePath)
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -116,4 +126,9 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
+    // 화면이 실제로 그려지는지(구성 단계에서 죽지 않는지) 확인하는 스모크 테스트용
+    testImplementation("org.robolectric:robolectric:4.12.2")
+    testImplementation("androidx.test:core-ktx:1.5.0")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.compose.ui:ui-test-manifest")
 }
