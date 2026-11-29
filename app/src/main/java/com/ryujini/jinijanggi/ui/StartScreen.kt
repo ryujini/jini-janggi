@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -65,7 +66,7 @@ fun StartScreen(
     var showInfo by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(
@@ -74,21 +75,25 @@ fun StartScreen(
                 )
             )
     ) {
+        // 작은 폰(높이 640dp 미만)에서는 장식 줄을 접어 '대국 시작'까지 한 화면에 넣습니다.
+        val compact = maxHeight < 640.dp
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
-                .padding(top = 10.dp, bottom = 10.dp),
+                .padding(top = if (compact) 6.dp else 10.dp, bottom = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            PieceRow()
-            Spacer(Modifier.height(4.dp))
+            if (!compact) {
+                PieceRow()
+                Spacer(Modifier.height(4.dp))
+            }
             Text(
                 text = "지니장기",
                 fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.Bold,
-                fontSize = 30.sp,
+                fontSize = if (compact) 26.sp else 30.sp,
                 letterSpacing = 2.sp,
                 color = Ink.cream
             )
@@ -141,7 +146,7 @@ fun StartScreen(
                 onClick = onStart,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp),
+                    .height(46.dp),
                 shape = RoundedCornerShape(14.dp),
                 contentPadding = PaddingValues(0.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -169,11 +174,19 @@ fun StartScreen(
 
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { showInfo = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                TextButton(
+                    onClick = { showInfo = true },
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.height(32.dp)
+                ) {
                     Text("규칙 · 정보", color = Ink.muted, fontSize = 12.sp)
                 }
                 Text("·", color = Ink.muted.copy(alpha = 0.6f), fontSize = 12.sp)
-                TextButton(onClick = { showSettings = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                TextButton(
+                    onClick = { showSettings = true },
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.height(32.dp)
+                ) {
                     Text("보기 설정", color = Ink.muted, fontSize = 12.sp)
                 }
             }
@@ -261,7 +274,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
         )
         Spacer(Modifier.height(4.dp))
         content()
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
     }
 }
 

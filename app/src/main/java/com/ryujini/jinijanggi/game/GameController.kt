@@ -167,6 +167,8 @@ class GameController(context: Context) {
     private val engineLock = Mutex()
     private var engineAttempted = false
     private var generation = 0
+    /** 힌트를 찾는 도중에 버튼을 다시 눌러 끄면, 늦게 도착한 결과를 버리기 위한 표. */
+    private var hintToken = 0
 
     init {
         load()
@@ -348,15 +350,16 @@ class GameController(context: Context) {
 
     /** 힌트 버튼: 켜져 있으면 끄고, 꺼져 있으면 찾습니다. */
     fun toggleHint() {
+        hintToken += 1
         if (hint != null) {
             hint = null
             if (notice.startsWith("힌트")) notice = ""
             return
         }
-        requestHint()
+        requestHint(hintToken)
     }
 
-    fun requestHint() {
+    fun requestHint(token: Int = hintToken) {
         if (!canHint) return
         val gen = generation
         val snapshot = board
@@ -374,7 +377,7 @@ class GameController(context: Context) {
                 if (parsed != null && (parsed.isPass || isLegal(snapshot, side, parsed))) found = parsed
             }
             if (found == null) found = FallbackAi.choose(snapshot, side, Level.ALL.last())
-            if (gen != generation) return@launch
+            if (gen != generation || token != hintToken) return@launch
             val mv = found
             hint = mv
             notice = if (mv == null) "힌트를 찾지 못했습니다" else "힌트: " + describe(mv, snapshot)
