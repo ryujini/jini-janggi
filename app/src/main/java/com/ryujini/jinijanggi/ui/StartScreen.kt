@@ -1,5 +1,6 @@
 package com.ryujini.jinijanggi.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,8 +44,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ryujini.jinijanggi.game.Charim
@@ -52,8 +57,13 @@ import com.ryujini.jinijanggi.game.Level
 import com.ryujini.jinijanggi.game.Side
 
 @Composable
-fun StartScreen(game: GameController, onStart: () -> Unit) {
+fun StartScreen(
+    game: GameController,
+    onStart: () -> Unit,
+    onResume: () -> Unit
+) {
     var showInfo by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -68,81 +78,121 @@ fun StartScreen(game: GameController, onStart: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(top = 34.dp, bottom = 26.dp),
+                .padding(horizontal = 16.dp)
+                .padding(top = 10.dp, bottom = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             PieceRow()
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = "지니장기",
-                style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 30.sp,
+                letterSpacing = 2.sp,
                 color = Ink.cream
             )
-            Spacer(Modifier.height(4.dp))
             Text(
                 text = "한국 장기 · Fairy-Stockfish",
                 color = Ink.muted,
-                fontSize = 13.sp,
-                letterSpacing = 1.sp
+                fontSize = 11.sp,
+                letterSpacing = 0.6.sp
             )
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(10.dp))
 
-            Section(title = "진영") {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SideChip(Side.CHO, "초", "선공", game.mySide == Side.CHO) { game.selectSide(Side.CHO) }
-                    SideChip(Side.HAN, "한", "후공 · 덤 1.5", game.mySide == Side.HAN) { game.selectSide(Side.HAN) }
+            Section("진영") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SideChip(Side.CHO, "초", "선공", game.mySide == Side.CHO, Modifier.weight(1f)) {
+                        game.selectSide(Side.CHO)
+                    }
+                    SideChip(Side.HAN, "한", "후공 · 덤 1.5", game.mySide == Side.HAN, Modifier.weight(1f)) {
+                        game.selectSide(Side.HAN)
+                    }
                 }
             }
 
-            Section(title = "내 차림") {
-                CharimRow(game.myCharim) { game.selectMyCharim(it) }
+            Section("내 차림") {
+                CharimGrid(game.myCharim) { game.selectMyCharim(it) }
             }
 
-            Section(title = "AI 차림") {
-                CharimRow(game.aiCharim) { game.selectAiCharim(it) }
+            Section("AI 차림") {
+                CharimGrid(game.aiCharim) { game.selectAiCharim(it) }
             }
 
-            Section(title = "AI 급수") {
+            Section("AI 급수") {
                 LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(start = 2.dp, end = 2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(horizontal = 1.dp)
                 ) {
                     items(Level.ALL) { level ->
                         LevelChip(level, game.level == level) { game.selectLevel(level) }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = levelCaption(game.level),
                     color = Ink.muted,
-                    fontSize = 12.sp
+                    fontSize = 11.sp
                 )
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(4.dp))
             Button(
                 onClick = onStart,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
-                shape = RoundedCornerShape(16.dp),
+                    .height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(0.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Ink.gold,
                     contentColor = Color(0xFF211809)
                 )
             ) {
-                Text("대국 시작", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("대국 시작", fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.height(10.dp))
-            TextButton(onClick = { showInfo = true }) {
-                Text("규칙 · 정보 · 라이선스", color = Ink.muted, fontSize = 13.sp)
+
+            if (game.hasSaved) {
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = onResume,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.4.dp, Ink.gold.copy(alpha = 0.75f)),
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Text("이어하기", color = Ink.gold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { showInfo = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("규칙 · 정보", color = Ink.muted, fontSize = 12.sp)
+                }
+                Text("·", color = Ink.muted.copy(alpha = 0.6f), fontSize = 12.sp)
+                TextButton(onClick = { showSettings = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("보기 설정", color = Ink.muted, fontSize = 12.sp)
+                }
             }
         }
     }
 
     if (showInfo) {
         InfoDialog(onClose = { showInfo = false })
+    }
+
+    if (showSettings) {
+        SettingsDialog(
+            game = game,
+            onClose = { showSettings = false },
+            onOpenInfo = {
+                showSettings = false
+                showInfo = true
+            }
+        )
     }
 }
 
@@ -159,20 +209,20 @@ private fun levelCaption(level: Level): String {
 
 @Composable
 private fun PieceRow() {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        DecorPiece("楚", Side.CHO, 40.dp)
-        DecorPiece("漢", Side.HAN, 40.dp)
-        DecorPiece("車", Side.CHO, 34.dp)
-        DecorPiece("包", Side.HAN, 34.dp)
-        DecorPiece("馬", Side.CHO, 34.dp)
-        DecorPiece("象", Side.HAN, 34.dp)
-        DecorPiece("卒", Side.CHO, 30.dp)
-        DecorPiece("兵", Side.HAN, 30.dp)
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        DecorPiece("楚", Side.CHO, 30.dp)
+        DecorPiece("漢", Side.HAN, 30.dp)
+        DecorPiece("車", Side.CHO, 26.dp)
+        DecorPiece("包", Side.HAN, 26.dp)
+        DecorPiece("馬", Side.CHO, 26.dp)
+        DecorPiece("象", Side.HAN, 26.dp)
+        DecorPiece("卒", Side.CHO, 23.dp)
+        DecorPiece("兵", Side.HAN, 23.dp)
     }
 }
 
 @Composable
-private fun DecorPiece(char: String, side: Side, size: androidx.compose.ui.unit.Dp) {
+private fun DecorPiece(char: String, side: Side, size: Dp) {
     Canvas(modifier = Modifier.size(size)) {
         val r = this.size.minDimension * 0.46f
         val c = Offset(this.size.width / 2f, this.size.height / 2f)
@@ -205,123 +255,147 @@ private fun Section(title: String, content: @Composable () -> Unit) {
         Text(
             text = title,
             color = Ink.gold,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.sp
+            letterSpacing = 0.8.sp
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         content()
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(8.dp))
     }
 }
 
 @Composable
-private fun SideChip(side: Side, title: String, sub: String, selected: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+private fun SideChip(
+    side: Side,
+    title: String,
+    sub: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(12.dp)
     Surface(
-        modifier = Modifier
-            .width(150.dp)
+        modifier = modifier
+            .height(40.dp)
             .clip(shape)
             .clickable(onClick = onClick),
         shape = shape,
         color = if (selected) Ink.card else Ink.nightSoft.copy(alpha = 0.6f),
-        border = androidx.compose.foundation.BorderStroke(
+        border = BorderStroke(
             if (selected) 1.6.dp else 1.dp,
             if (selected) Ink.gold else Ink.cardLine
         )
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    title,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp,
-                    color = if (side == Side.CHO) Color(0xFF63B9A0) else Color(0xFFE08A87)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(sub, color = Ink.muted, fontSize = 11.sp)
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(
+                title,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp,
+                color = if (side == Side.CHO) Color(0xFF63B9A0) else Color(0xFFE08A87)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(sub, color = Ink.muted, fontSize = 10.sp, maxLines = 1)
+        }
+    }
+}
+
+/** 차림 4가지 — 두 개씩 두 줄. 알 모양 아이콘을 크게 그려 마·상 배치가 한눈에 보이게. */
+@Composable
+private fun CharimGrid(selected: Charim, onPick: (Charim) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Charim.values().toList().chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                pair.forEach { c ->
+                    CharimCard(c, c == selected, Modifier.weight(1f)) { onPick(c) }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
 }
 
 @Composable
-private fun CharimRow(selected: Charim, onPick: (Charim) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+private fun CharimCard(
+    c: Charim,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(11.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(if (selected) Ink.card else Ink.nightSoft.copy(alpha = 0.55f))
+            .border(if (selected) 1.6.dp else 1.dp, if (selected) Ink.gold else Ink.cardLine, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        for (c in Charim.values()) {
-            val isSel = c == selected
-            val shape = RoundedCornerShape(12.dp)
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(shape)
-                    .background(if (isSel) Ink.card else Ink.nightSoft.copy(alpha = 0.55f))
-                    .border(if (isSel) 1.6.dp else 1.dp, if (isSel) Ink.gold else Ink.cardLine, shape)
-                    .clickable { onPick(c) }
-                    .padding(vertical = 9.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                CharimDiagram(c)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    c.label,
-                    fontSize = 11.sp,
-                    color = if (isSel) Ink.cream else Ink.muted,
-                    maxLines = 1
-                )
-                Text(
-                    c.note,
-                    fontSize = 9.sp,
-                    color = if (isSel) Ink.gold else Ink.muted.copy(alpha = 0.7f),
-                    maxLines = 1
-                )
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            for (x in intArrayOf(1, 2, 6, 7)) {
+                val kind = c.at(x) ?: Kind.HORSE
+                CharimToken(kind, Modifier.weight(1f))
             }
         }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            c.label,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) Ink.cream else Ink.muted,
+            maxLines = 1
+        )
+        Text(
+            c.note,
+            fontSize = 9.sp,
+            color = if (selected) Ink.gold else Ink.muted.copy(alpha = 0.7f),
+            maxLines = 1
+        )
     }
 }
 
 @Composable
-private fun CharimDiagram(c: Charim) {
-    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        for (x in intArrayOf(1, 2, 6, 7)) {
-            val kind = c.at(x) ?: Kind.HORSE
-            val isElephant = kind == Kind.ELEPHANT
-            Box(
-                modifier = Modifier
-                    .size(15.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(if (isElephant) Color(0xFF3C5E4A) else Color(0xFF5A4A2A)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    if (isElephant) "象" else "馬",
-                    fontSize = 8.sp,
-                    color = Color(0xFFF0E2C4),
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
+private fun CharimToken(kind: Kind, modifier: Modifier = Modifier) {
+    val isElephant = kind == Kind.ELEPHANT
+    Box(
+        modifier = modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(5.dp))
+            .background(if (isElephant) Color(0xFF3F6B53) else Color(0xFF6B4A2A))
+            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(5.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            if (isElephant) "象" else "馬",
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFFFBF0D8),
+            textAlign = TextAlign.Center,
+            maxLines = 1
+        )
     }
 }
 
 @Composable
 private fun LevelChip(level: Level, selected: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(9.dp)
     Box(
         modifier = Modifier
             .clip(shape)
             .background(if (selected) Ink.gold else Ink.nightSoft.copy(alpha = 0.6f))
             .border(1.dp, if (selected) Ink.gold else Ink.cardLine, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 8.dp)
+            .padding(horizontal = 11.dp, vertical = 7.dp)
     ) {
         Text(
             level.grade,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             color = if (selected) Color(0xFF211809) else Ink.cream
         )

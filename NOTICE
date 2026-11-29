@@ -12,3 +12,11 @@ Copyright (C) 2026 류지니
   GNU General Public License v3
   https://github.com/fairy-stockfish/Fairy-Stockfish
   원본: engine/Fairy-Stockfish/ (커밋 52838835f7234e29fb48fd88eb39fb3c7e46fcfa)
+
+이 앱의 효과음과 배경음악, 앱 아이콘은 외부 저작물을 쓰지 않고
+저장소의 tools/audio_gen.py, tools/icon_gen.py 로 직접 합성·생성했습니다.
+
+  효과음   : 나무 장기알 타격음 4종 (자체 합성)
+  배경음악 : 바흐 G선상의 아리아, 사티 짐노페디 1번, 파헬벨 캐논
+             (작곡자 사후 70년 경과 · 퍼블릭 도메인 악곡을 직접 합성)
+  아이콘   : 붉은 한(漢) 팔각 장기알 (자체 제작)

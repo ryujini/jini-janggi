@@ -9,8 +9,13 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -23,12 +28,18 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ryujini.jinijanggi.game.Board
+import com.ryujini.jinijanggi.game.BoardView
 import com.ryujini.jinijanggi.game.Kind
 import com.ryujini.jinijanggi.game.Move
 import com.ryujini.jinijanggi.game.Piece
@@ -39,11 +50,19 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
+/** 대국 화면에서 지금 움직이고 있는 알. */
+data class MoveAnimationUi(
+    val move: Move,
+    val piece: Piece,
+    val captured: Piece?,
+    val progress: Float
+)
+
 /**
  * 나무 장기판과 팔각 장기알을 직접 그립니다.
- * - 원목 느낌 그라데이션 + 나뭇결
- * - 9×10 교차점, 굵은 외곽 테두리, 위아래 궁성 사선, 화점
- * - 선택/합법수/직전 수/힌트/장군 표시
+ * - 테마 3종(판·알)을 골라 그 자리에서 바꿀 수 있습니다.
+ * - 사용자가 고른 진영은 항상 화면 아래쪽에 옵니다.
+ * - 알은 옆면 두께·바닥 그림자·윗면 하이라이트로 도톰한 나무 알처럼 그립니다.
  */
 @Composable
 fun JanggiBoardView(
@@ -53,7 +72,10 @@ fun JanggiBoardView(
     lastMove: Move?,
     hint: Move?,
     checkSide: Side?,
-    flipped: Boolean,
+    userSide: Side,
+    boardStyle: BoardStyle = BoardStyle.PINE,
+    pieceStyle: PieceStyle = PieceStyle.CLASSIC,
+    anim: MoveAnimationUi? = null,
     onTap: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -66,45 +88,82 @@ fun JanggiBoardView(
 
     val targetIndexes = targets.map { Rules.index(it.tx, it.ty) }.toSet()
     val checkIndex = checkSide?.let { board.kingSquare(it) } ?: -1
+    val onDark = boardStyle.face[1].luminance() < 0.42f
+    val pickColor = if (onDark) Color(0xFF5FD3B2) else Ink.cho
 
     Canvas(
-        modifier = modifier.pointerInput(flipped, board) {
+        modifier = modifier.pointerInput(userSide, board) {
             detectTapGestures { point ->
-                val geo = geometry(size.width.toFloat(), size.height.toFloat())
-                val hit = geo.hit(point, flipped)
+                val geo = Geo(size.width.toFloat(), size.height.toFloat())
+                val hit = geo.hit(point, userSide)
                 if (hit >= 0) onTap(hit)
             }
         }
     ) {
-        val geo = geometry(size.width, size.height)
-        drawBoardWood(geo)
-        drawGrid(geo)
-        drawPalaces(geo)
-        drawFlowerDots(geo)
-        drawLastMove(geo, lastMove, flipped)
-        if (hint != null && !hint.isPass) drawHint(geo, hint, flipped)
+        val geo = Geo(size.width, size.height)
+        drawBoardWood(geo, boardStyle)
+        drawGrid(geo, boardStyle)
+        drawPalaces(geo, boardStyle)
+        drawFlowerDots(geo, boardStyle)
+        drawLastMoveUnder(geo, lastMove, userSide)
+        if (hint != null && !hint.isPass) drawHint(geo, hint, userSide)
 
         // 선택 표시(알 아래에 깔리는 빛)
         if (selected != null) {
-            val c = geo.point(Rules.xOf(selected), Rules.yOf(selected), flipped)
-            drawCircle(Ink.gold.copy(alpha = 0.20f), geo.cell * 0.60f, c)
-            drawCircle(Ink.gold.copy(alpha = 0.45f), geo.cell * 0.52f, c, style = Stroke(2f))
+            val c = geo.point(Rules.xOf(selected), Rules.yOf(selected), userSide)
+            drawCircle(Ink.gold.copy(alpha = 0.22f), geo.cell * 0.60f, c)
+            drawCircle(Ink.gold.copy(alpha = 0.55f), geo.cell * 0.52f, c, style = Stroke(2.4f))
         }
 
-        drawPieces(geo, board, selected, flipped, targetIndexes)
+        val animTo = anim?.let { Rules.index(it.move.tx, it.move.ty) } ?: -1
+        val animating = anim != null && anim.progress < 1f
+
+        drawPieces(
+            geo = geo,
+            board = board,
+            selected = selected,
+            userSide = userSide,
+            targets = targetIndexes,
+            pieceStyle = pieceStyle,
+            pickColor = pickColor,
+            skipIndex = if (animating) animTo else -1
+        )
+
+        // 미끄러져 가는 알
+        if (animating && anim != null) {
+            val t = easeInOut(anim.progress)
+            val from = geo.point(anim.move.fx, anim.move.fy, userSide)
+            val to = geo.point(anim.move.tx, anim.move.ty, userSide)
+            val pos = Offset(
+                from.x + (to.x - from.x) * t,
+                from.y + (to.y - from.y) * t - kotlin.math.sin(Math.PI * t).toFloat() * geo.cell * 0.13f
+            )
+            if (anim.captured != null) {
+                drawPiece(geo, anim.captured, to, geo.cell, pieceStyle, alpha = (1f - t) * 0.7f)
+            }
+            drawPiece(geo, anim.piece, pos, geo.cell, pieceStyle)
+        }
+
+        // 직전 수 도착지 강조는 알 위에 그려야 확실히 보입니다.
+        drawLastMoveOver(geo, lastMove, userSide)
 
         // 장군 표시
         if (checkIndex >= 0) {
-            val c = geo.point(Rules.xOf(checkIndex), Rules.yOf(checkIndex), flipped)
-            val r = geo.cell * (0.50f + 0.06f * pulse)
+            val c = geo.point(Rules.xOf(checkIndex), Rules.yOf(checkIndex), userSide)
+            val r = geo.cell * (0.52f + 0.06f * pulse)
             drawCircle(
-                Color(0xFFE24A45).copy(alpha = 0.25f + 0.45f * pulse),
+                Color(0xFFE24A45).copy(alpha = 0.22f + 0.45f * pulse),
                 r,
                 c,
-                style = Stroke(width = geo.cell * 0.05f)
+                style = Stroke(width = geo.cell * 0.055f)
             )
         }
     }
+}
+
+private fun easeInOut(t: Float): Float {
+    val x = t.coerceIn(0f, 1f)
+    return x * x * (3f - 2f * x)
 }
 
 /* ---------------- 판 그리기 ---------------- */
@@ -112,7 +171,7 @@ fun JanggiBoardView(
 private class Geo(val w: Float, val h: Float) {
     val frame = min(w, h) * 0.045f
     val face = Rect(frame, frame, w - frame, h - frame)
-    private val inner = frame * 0.55f
+    private val inner = frame * 1.0f
     val cell = min(
         (face.width - 2 * inner) / 8f,
         (face.height - 2 * inner) / 9f
@@ -120,40 +179,38 @@ private class Geo(val w: Float, val h: Float) {
     val ox = face.left + (face.width - 8 * cell) / 2f
     val oy = face.top + (face.height - 9 * cell) / 2f
 
-    fun point(x: Int, y: Int, flipped: Boolean): Offset {
-        val sx = if (flipped) 8 - x else x
-        val sy = if (flipped) 9 - y else y
+    fun point(x: Int, y: Int, userSide: Side): Offset {
+        val sx = BoardView.screenCol(x, userSide)
+        val sy = BoardView.screenRow(y, userSide)
         return Offset(ox + sx * cell, oy + sy * cell)
     }
 
     /** 화면 좌표를 판 번호(0..89)로. 가까운 교차점에서 너무 멀면 -1. */
-    fun hit(p: Offset, flipped: Boolean): Int {
-        val sx = ((p.x - ox) / cell).roundToInt()
-        val sy = ((p.y - oy) / cell).roundToInt()
-        if (sx !in 0..8 || sy !in 0..9) return -1
-        val cx = ox + sx * cell
-        val cy = oy + sy * cell
+    fun hit(p: Offset, userSide: Side): Int {
+        val col = ((p.x - ox) / cell).roundToInt()
+        val row = ((p.y - oy) / cell).roundToInt()
+        if (col !in 0..8 || row !in 0..9) return -1
+        val cx = ox + col * cell
+        val cy = oy + row * cell
         if (abs(p.x - cx) > cell * 0.62f || abs(p.y - cy) > cell * 0.62f) return -1
-        val x = if (flipped) 8 - sx else sx
-        val y = if (flipped) 9 - sy else sy
+        val x = BoardView.boardCol(col, userSide)
+        val y = BoardView.boardRow(row, userSide)
         return Rules.index(x, y)
     }
 }
 
-private fun geometry(w: Float, h: Float) = Geo(w, h)
-
-private fun DrawScope.drawBoardWood(geo: Geo) {
+private fun DrawScope.drawBoardWood(geo: Geo, style: BoardStyle) {
     // 바깥 원목 테
     drawRoundRect(
         brush = Brush.linearGradient(
-            colors = listOf(Color(0xFF7A5231), Color(0xFF5B3A20), Color(0xFF3F2714)),
+            colors = style.frame,
             start = Offset(0f, 0f),
             end = Offset(geo.w, geo.h)
         ),
         cornerRadius = CornerRadius(geo.frame * 0.9f)
     )
     drawRoundRect(
-        color = Color(0xFF2A1A0D).copy(alpha = 0.55f),
+        color = style.frameEdge.copy(alpha = 0.6f),
         topLeft = Offset(1.2f, 1.2f),
         size = Size(geo.w - 2.4f, geo.h - 2.4f),
         cornerRadius = CornerRadius(geo.frame * 0.9f),
@@ -161,14 +218,7 @@ private fun DrawScope.drawBoardWood(geo: Geo) {
     )
     // 판면
     drawRoundRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(
-                Ink.woodLight,
-                Ink.woodFace,
-                Ink.woodFace,
-                Ink.woodFaceDark
-            )
-        ),
+        brush = Brush.verticalGradient(colors = style.face),
         topLeft = geo.face.topLeft,
         size = geo.face.size,
         cornerRadius = CornerRadius(geo.frame * 0.35f)
@@ -176,8 +226,6 @@ private fun DrawScope.drawBoardWood(geo: Geo) {
     // 나뭇결
     clipRect(geo.face.left, geo.face.top, geo.face.right, geo.face.bottom) {
         val rnd = Random(20261129)
-        val light = Color(0xFFFFFFFF)
-        val dark = Color(0xFF8A5A28)
         repeat(34) {
             val y0 = geo.face.top + rnd.nextFloat() * geo.face.height
             val amp = geo.cell * (0.05f + rnd.nextFloat() * 0.22f)
@@ -195,14 +243,15 @@ private fun DrawScope.drawBoardWood(geo: Geo) {
             val isLight = rnd.nextBoolean()
             drawPath(
                 path,
-                color = (if (isLight) light else dark).copy(alpha = 0.035f + rnd.nextFloat() * 0.045f),
+                color = (if (isLight) style.grainLight else style.grainDark)
+                    .copy(alpha = 0.03f + rnd.nextFloat() * 0.05f),
                 style = Stroke(width = geo.cell * (0.02f + rnd.nextFloat() * 0.03f), cap = StrokeCap.Round)
             )
         }
         // 가장자리 어둡게(비네팅)
         drawRect(
             brush = Brush.radialGradient(
-                colors = listOf(Color.Transparent, Color(0x1F4A2C10)),
+                colors = listOf(Color.Transparent, Color(0x224A2C10)),
                 center = Offset(geo.w / 2f, geo.h / 2f),
                 radius = geo.w * 0.72f
             ),
@@ -212,7 +261,7 @@ private fun DrawScope.drawBoardWood(geo: Geo) {
     }
     // 판면 테두리
     drawRoundRect(
-        color = Color(0xFF6B451F).copy(alpha = 0.55f),
+        color = style.border.copy(alpha = 0.55f),
         topLeft = geo.face.topLeft,
         size = geo.face.size,
         cornerRadius = CornerRadius(geo.frame * 0.35f),
@@ -220,12 +269,12 @@ private fun DrawScope.drawBoardWood(geo: Geo) {
     )
 }
 
-private fun DrawScope.drawGrid(geo: Geo) {
-    val line = Color(0xFF6B4A26)
+private fun DrawScope.drawGrid(geo: Geo, style: BoardStyle) {
+    val line = style.line
     val thin = geo.cell * 0.028f
     for (i in 0..8) {
         drawLine(
-            color = line,
+            color = line.copy(alpha = 0.8f),
             start = Offset(geo.ox + i * geo.cell, geo.oy),
             end = Offset(geo.ox + i * geo.cell, geo.oy + 9 * geo.cell),
             strokeWidth = thin
@@ -233,7 +282,7 @@ private fun DrawScope.drawGrid(geo: Geo) {
     }
     for (j in 0..9) {
         drawLine(
-            color = line,
+            color = line.copy(alpha = 0.8f),
             start = Offset(geo.ox, geo.oy + j * geo.cell),
             end = Offset(geo.ox + 8 * geo.cell, geo.oy + j * geo.cell),
             strokeWidth = thin
@@ -241,15 +290,15 @@ private fun DrawScope.drawGrid(geo: Geo) {
     }
     // 굵은 외곽
     drawRect(
-        color = Color(0xFF4E331A),
+        color = style.heavyLine.copy(alpha = 0.9f),
         topLeft = Offset(geo.ox, geo.oy),
         size = Size(8 * geo.cell, 9 * geo.cell),
         style = Stroke(width = geo.cell * 0.075f)
     )
 }
 
-private fun DrawScope.drawPalaces(geo: Geo) {
-    val color = Color(0xFF6B4A26)
+private fun DrawScope.drawPalaces(geo: Geo, style: BoardStyle) {
+    val color = style.line.copy(alpha = 0.8f)
     val width = geo.cell * 0.028f
     for (cy in intArrayOf(1, 8)) {
         val top = geo.oy + (cy - 1) * geo.cell
@@ -261,58 +310,121 @@ private fun DrawScope.drawPalaces(geo: Geo) {
     }
 }
 
-private fun DrawScope.drawFlowerDots(geo: Geo) {
-    val color = Color(0xFF5C3E1D).copy(alpha = 0.65f)
+private fun DrawScope.drawFlowerDots(geo: Geo, style: BoardStyle) {
+    val color = style.dot.copy(alpha = 0.7f)
     val r = geo.cell * 0.07f
     for (x in intArrayOf(1, 7)) for (y in intArrayOf(2, 7)) {
         drawCircle(color, r, Offset(geo.ox + x * geo.cell, geo.oy + y * geo.cell))
     }
 }
 
-private fun DrawScope.drawLastMove(geo: Geo, m: Move?, flipped: Boolean) {
+/* ---------------- 직전 수 표시 ---------------- */
+
+private val lastGold = Color(0xFFFFC95E)
+
+private fun DrawScope.drawLastMoveUnder(geo: Geo, m: Move?, userSide: Side) {
     if (m == null || m.isPass) return
-    val gold = Ink.goldDeep
-    val from = geo.point(m.fx, m.fy, flipped)
-    val to = geo.point(m.tx, m.ty, flipped)
-    drawCircle(gold.copy(alpha = 0.35f), geo.cell * 0.17f, from, style = Stroke(geo.cell * 0.035f))
-    drawCircle(gold.copy(alpha = 0.55f), geo.cell * 0.24f, to, style = Stroke(geo.cell * 0.04f))
+    val from = geo.point(m.fx, m.fy, userSide)
+    val to = geo.point(m.tx, m.ty, userSide)
+    // 출발지: 은은한 원판 + 점
+    drawCircle(lastGold.copy(alpha = 0.22f), geo.cell * 0.42f, from)
+    // 도착지: 알 밑에서 새어 나오는 빛
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(lastGold.copy(alpha = 0.55f), lastGold.copy(alpha = 0.0f)),
+            center = to,
+            radius = geo.cell * 0.72f
+        ),
+        radius = geo.cell * 0.72f,
+        center = to
+    )
 }
 
-private fun DrawScope.drawHint(geo: Geo, m: Move, flipped: Boolean) {
-    val from = geo.point(m.fx, m.fy, flipped)
-    val to = geo.point(m.tx, m.ty, flipped)
-    val color = Color(0xFF1F7A66).copy(alpha = 0.85f)
+private fun DrawScope.drawLastMoveOver(geo: Geo, m: Move?, userSide: Side) {
+    if (m == null || m.isPass) return
+    val from = geo.point(m.fx, m.fy, userSide)
+    val to = geo.point(m.tx, m.ty, userSide)
+
+    // 출발지: 굵은 링 + 가운데 점 (빈 칸이라도 한눈에 보이게)
+    drawCircle(lastGold.copy(alpha = 0.95f), geo.cell * 0.19f, from, style = Stroke(geo.cell * 0.055f))
+    drawCircle(lastGold, geo.cell * 0.07f, from)
+    drawCircle(Color(0xFFF3E0B5).copy(alpha = 0.9f), geo.cell * 0.19f, from, style = Stroke(geo.cell * 0.018f))
+
+    // 도착지: 이중 링 + 네 모서리 표시
+    drawCircle(lastGold.copy(alpha = 0.95f), geo.cell * 0.50f, to, style = Stroke(geo.cell * 0.065f))
+    drawCircle(Color(0xFFFFF3D6).copy(alpha = 0.85f), geo.cell * 0.44f, to, style = Stroke(geo.cell * 0.018f))
+
+    val d = geo.cell * 0.63f
+    val arm = geo.cell * 0.16f
+    val w = geo.cell * 0.05f
+    for (sx in intArrayOf(-1, 1)) for (sy in intArrayOf(-1, 1)) {
+        val cx = to.x + sx * d
+        val cy = to.y + sy * d
+        drawLine(
+            lastGold.copy(alpha = 0.9f),
+            Offset(cx - sx * arm, cy),
+            Offset(cx, cy),
+            w,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            lastGold.copy(alpha = 0.9f),
+            Offset(cx, cy),
+            Offset(cx, cy - sy * arm),
+            w,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+private fun DrawScope.drawHint(geo: Geo, m: Move, userSide: Side) {
+    val from = geo.point(m.fx, m.fy, userSide)
+    val to = geo.point(m.tx, m.ty, userSide)
+    val color = Color(0xFF22A98A)
     val dash = PathEffect.dashPathEffect(floatArrayOf(geo.cell * 0.16f, geo.cell * 0.12f), 0f)
     drawLine(color, from, to, geo.cell * 0.055f, cap = StrokeCap.Round, pathEffect = dash)
-    drawCircle(color.copy(alpha = 0.16f), geo.cell * 0.30f, to)
-    drawCircle(color, geo.cell * 0.30f, to, style = Stroke(geo.cell * 0.045f))
+    drawCircle(color.copy(alpha = 0.18f), geo.cell * 0.32f, to)
+    drawCircle(color, geo.cell * 0.32f, to, style = Stroke(geo.cell * 0.05f))
+    drawCircle(color.copy(alpha = 0.85f), geo.cell * 0.09f, from)
+}
+
+/* ---------------- 알 그리기 ---------------- */
+
+private fun pieceScale(kind: Kind): Float = when (kind) {
+    Kind.GENERAL -> 1.12f
+    Kind.CHARIOT, Kind.CANNON -> 0.96f
+    Kind.HORSE, Kind.ELEPHANT -> 0.90f
+    Kind.ADVISOR -> 0.84f
+    Kind.SOLDIER -> 0.80f
 }
 
 private fun DrawScope.drawPieces(
     geo: Geo,
     board: Board,
     selected: Int?,
-    flipped: Boolean,
-    targets: Set<Int>
+    userSide: Side,
+    targets: Set<Int>,
+    pieceStyle: PieceStyle,
+    pickColor: Color,
+    skipIndex: Int
 ) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-        textAlign = Paint.Align.CENTER
-    }
-
     // 알 밑에 깔리는 합법수 표시
     for (i in targets) {
-        val p = geo.point(Rules.xOf(i), Rules.yOf(i), flipped)
-        if (board.at(Rules.xOf(i), Rules.yOf(i)) == null) {
-            drawCircle(Ink.cho.copy(alpha = 0.42f), geo.cell * 0.13f, p)
+        val x = Rules.xOf(i)
+        val y = Rules.yOf(i)
+        val p = geo.point(x, y, userSide)
+        if (board.at(x, y) == null) {
+            drawCircle(pickColor.copy(alpha = 0.45f), geo.cell * 0.14f, p)
+            drawCircle(pickColor.copy(alpha = 0.18f), geo.cell * 0.26f, p)
         }
     }
 
     for (y in 0 until Board.HEIGHT) {
         for (x in 0 until Board.WIDTH) {
             val piece = board.at(x, y) ?: continue
-            if (selected == Rules.index(x, y)) continue
-            drawPiece(geo, piece, geo.point(x, y, flipped), geo.cell, paint)
+            val idx = Rules.index(x, y)
+            if (selected == idx || idx == skipIndex) continue
+            drawPiece(geo, piece, geo.point(x, y, userSide), geo.cell, pieceStyle)
         }
     }
 
@@ -321,7 +433,7 @@ private fun DrawScope.drawPieces(
         val x = Rules.xOf(selected)
         val y = Rules.yOf(selected)
         val piece = board.at(x, y)
-        if (piece != null) drawPiece(geo, piece, geo.point(x, y, flipped), geo.cell, paint)
+        if (piece != null) drawPiece(geo, piece, geo.point(x, y, userSide), geo.cell, pieceStyle)
     }
 
     // 잡을 수 있는 알 위의 표시
@@ -329,63 +441,123 @@ private fun DrawScope.drawPieces(
         val x = Rules.xOf(i)
         val y = Rules.yOf(i)
         if (board.at(x, y) != null) {
-            val p = geo.point(x, y, flipped)
-            drawCircle(
-                Ink.cho.copy(alpha = 0.75f),
-                geo.cell * 0.50f,
-                p,
-                style = Stroke(geo.cell * 0.055f)
-            )
+            val p = geo.point(x, y, userSide)
+            drawCircle(pickColor.copy(alpha = 0.85f), geo.cell * 0.52f, p, style = Stroke(geo.cell * 0.06f))
         }
     }
 }
 
-private fun DrawScope.drawPiece(geo: Geo, piece: Piece, center: Offset, cell: Float, paint: Paint) {
-    val scale = when (piece.kind) {
-        Kind.GENERAL -> 1f
-        Kind.CHARIOT, Kind.CANNON, Kind.HORSE, Kind.ELEPHANT -> 0.93f
-        Kind.ADVISOR, Kind.SOLDIER -> 0.86f
+private val piecePaint by lazy {
+    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
     }
-    val r = cell * 0.44f * scale
-    val path = octagon(center, r)
+}
 
-    // 그림자
-    drawPath(octagon(Offset(center.x, center.y + r * 0.10f), r * 1.01f), Color(0x33000000))
-    drawPath(octagon(Offset(center.x, center.y + r * 0.16f), r * 0.98f), Color(0x1F000000))
+private fun DrawScope.drawPiece(
+    geo: Geo,
+    piece: Piece,
+    center: Offset,
+    cell: Float,
+    style: PieceStyle,
+    alpha: Float = 1f
+) {
+    val a = alpha.coerceIn(0f, 1f)
+    if (a <= 0.01f) return
+    val r = cell * 0.40f * pieceScale(piece.kind)
+    val thick = r * 0.20f
 
-    // 나무 알몸
+    // 1) 바닥 그림자 — 도톰한 알이 판에 닿는 부분
+    val sy = center.y + thick * 1.05f
+    drawOval(
+        color = Color.Black.copy(alpha = 0.20f * a),
+        topLeft = Offset(center.x - r * 1.10f, sy - r * 0.34f),
+        size = Size(r * 2.20f, r * 0.92f)
+    )
+    drawOval(
+        color = Color.Black.copy(alpha = 0.26f * a),
+        topLeft = Offset(center.x - r * 0.90f, sy - r * 0.24f),
+        size = Size(r * 1.80f, r * 0.68f)
+    )
+
+    // 2) 옆면(두께) — 아래로 내려 그린 어두운 나무 단면
     drawPath(
-        path,
-        Brush.linearGradient(
-            colors = if (piece.side == Side.CHO) {
-                listOf(Color(0xFFF8EACD), Color(0xFFEEDAB2), Color(0xFFDDBE8E))
-            } else {
-                listOf(Color(0xFFF7E4C6), Color(0xFFEDD3A9), Color(0xFFDCB889))
-            },
-            start = Offset(center.x - r, center.y - r),
-            end = Offset(center.x + r, center.y + r)
+        octagon(Offset(center.x, center.y + thick), r * 0.998f),
+        Brush.verticalGradient(
+            colors = listOf(
+                style.wall[0].copy(alpha = a),
+                style.wall[1].copy(alpha = a)
+            ),
+            startY = center.y - r + thick,
+            endY = center.y + r + thick
         )
     )
-    // 테두리와 안쪽 홈
-    drawPath(path, Ink.woodEdge.copy(alpha = 0.95f), style = Stroke(width = r * 0.09f))
-    drawPath(octagon(center, r * 0.80f), Color(0xFFB08A55).copy(alpha = 0.55f), style = Stroke(width = r * 0.035f))
+    // 옆면 아래 어두운 테
+    drawPath(
+        octagon(Offset(center.x, center.y + thick), r * 0.99f),
+        style.edge.copy(alpha = 0.55f * a),
+        style = Stroke(width = r * 0.03f)
+    )
 
-    // 장군(궁)은 금빛 테
+    // 3) 윗면 — 빛이 왼쪽 위에서 드는 나무 알
+    drawPath(
+        octagon(center, r),
+        Brush.radialGradient(
+            colors = style.face.map { it.copy(alpha = a) },
+            center = Offset(center.x - r * 0.34f, center.y - r * 0.40f),
+            radius = r * 1.85f
+        )
+    )
+
+    // 4) 테두리와 안쪽 홈
+    drawPath(octagon(center, r * 0.985f), style.edge.copy(alpha = 0.92f * a), style = Stroke(width = r * 0.075f))
+    drawPath(octagon(center, r * 0.80f), style.innerRing.copy(alpha = 0.5f * a), style = Stroke(width = r * 0.03f))
+
+    // 5) 윗면 하이라이트(왼쪽 위)와 그늘(오른쪽 아래)
+    drawArc(
+        color = Color.White.copy(alpha = 0.32f * a),
+        startAngle = 196f,
+        sweepAngle = 96f,
+        useCenter = false,
+        topLeft = Offset(center.x - r * 0.86f, center.y - r * 0.86f),
+        size = Size(r * 1.72f, r * 1.72f),
+        style = Stroke(width = r * 0.05f, cap = StrokeCap.Round)
+    )
+    drawArc(
+        color = Color.Black.copy(alpha = 0.18f * a),
+        startAngle = 20f,
+        sweepAngle = 80f,
+        useCenter = false,
+        topLeft = Offset(center.x - r * 0.90f, center.y - r * 0.90f),
+        size = Size(r * 1.80f, r * 1.80f),
+        style = Stroke(width = r * 0.045f)
+    )
+
+    // 6) 궁은 금빛 테를 한 겹 더
     if (piece.kind == Kind.GENERAL) {
-        drawPath(octagon(center, r * 0.99f), Ink.gold.copy(alpha = 0.85f), style = Stroke(width = r * 0.05f))
+        drawPath(octagon(center, r * 0.995f), Ink.gold.copy(alpha = 0.8f * a), style = Stroke(width = r * 0.055f))
     }
 
-    // 한자
+    // 7) 한자 — 음각처럼 아래에 그림자, 위에 글자
     val hanja = piece.kind.hanja(piece.side)
-    paint.textSize = r * 1.12f
+    val paint = piecePaint
+    paint.textSize = r * 1.02f
     val fm = paint.fontMetrics
     val baseline = center.y - (fm.ascent + fm.descent) / 2f
 
-    paint.color = Color(0x66FFFFFF).toArgb()
-    drawIntoCanvas { it.nativeCanvas.drawText(hanja, center.x, baseline + r * 0.05f, paint) }
-
-    paint.color = if (piece.side == Side.CHO) Ink.cho.toArgb() else Ink.han.toArgb()
-    drawIntoCanvas { it.nativeCanvas.drawText(hanja, center.x, baseline, paint) }
+    paint.color = Color.Black.copy(alpha = 0.35f * a).toArgb()
+    drawIntoCanvas {
+        it.nativeCanvas.drawText(hanja, center.x + r * 0.018f, baseline + r * 0.030f, paint)
+    }
+    paint.color = Color.White.copy(alpha = 0.14f * a).toArgb()
+    drawIntoCanvas {
+        it.nativeCanvas.drawText(hanja, center.x - r * 0.012f, baseline - r * 0.020f, paint)
+    }
+    paint.color = (if (piece.side == Side.CHO) style.choText else style.hanText)
+        .copy(alpha = a).toArgb()
+    drawIntoCanvas {
+        it.nativeCanvas.drawText(hanja, center.x, baseline, paint)
+    }
 }
 
 internal fun octagon(c: Offset, r: Float): Path {
@@ -401,4 +573,54 @@ internal fun octagon(c: Offset, r: Float): Path {
     path.lineTo(c.x + r * k, c.y - r)
     path.close()
     return path
+}
+
+/**
+ * 잡은 기물을 작은 알 아이콘으로 보여 주는 한 칸.
+ * (대국 화면 위·아래쪽에 잡힌 순서대로 쌓입니다.)
+ */
+@Composable
+fun CapturedRow(
+    kinds: List<Kind>,
+    side: Side,
+    pieceStyle: PieceStyle,
+    tokenSize: Dp = 20.dp,
+    maxVisible: Int = 16,
+    modifier: Modifier = Modifier
+) {
+    if (kinds.isEmpty()) return
+    val shown = kinds.take(maxVisible)
+    val rest = kinds.size - shown.size
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        shown.forEach { kind ->
+            PieceToken(side = side, kind = kind, pieceStyle = pieceStyle, tokenSize = tokenSize)
+        }
+        if (rest > 0) {
+            Text("+$rest", color = Ink.muted, fontSize = 10.sp)
+        }
+    }
+}
+
+/** 장기알 하나를 작게 그린 아이콘(잡은 알 표시·테마 미리보기). */
+@Composable
+fun PieceToken(
+    side: Side,
+    kind: Kind,
+    pieceStyle: PieceStyle,
+    tokenSize: Dp = 22.dp
+) {
+    Canvas(modifier = Modifier.size(tokenSize)) {
+        val cell = 1.12f * size.width / pieceScale(kind)
+        drawPiece(
+            geo = Geo(size.width, size.height),
+            piece = Piece(side, kind),
+            center = Offset(size.width / 2f, size.height / 2f - cell * 0.05f),
+            cell = cell,
+            style = pieceStyle
+        )
+    }
 }

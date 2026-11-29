@@ -13,6 +13,7 @@ import com.ryujini.jinijanggi.game.GameController
 import com.ryujini.jinijanggi.ui.GameScreen
 import com.ryujini.jinijanggi.ui.InterstitialHelper
 import com.ryujini.jinijanggi.ui.JiniJanggiTheme
+import com.ryujini.jinijanggi.ui.MusicPlayer
 import com.ryujini.jinijanggi.ui.SoundFx
 import com.ryujini.jinijanggi.ui.StartScreen
 
@@ -25,6 +26,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         game = GameController(this)
         ads = InterstitialHelper(this)
+        SoundFx.init(this)
+        MusicPlayer.init(this, game.bgm)
         // 광고 SDK 초기화. 실패해도 게임은 그대로 돌아갑니다.
         runCatching { MobileAds.initialize(this) { } }
         setContent {
@@ -51,6 +54,9 @@ class MainActivity : ComponentActivity() {
                         onStart = {
                             game.startGame()
                             playing = true
+                        },
+                        onResume = {
+                            if (game.resumeGame()) playing = true
                         }
                     )
                 }
@@ -58,9 +64,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        MusicPlayer.onPause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        MusicPlayer.onResume()
+    }
+
     override fun onDestroy() {
         game.close()
         SoundFx.release()
+        MusicPlayer.release()
         super.onDestroy()
     }
 }

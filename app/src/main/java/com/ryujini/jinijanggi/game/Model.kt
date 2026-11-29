@@ -122,6 +122,12 @@ class Board private constructor(val cells: List<Piece?>) {
 
         val EMPTY = Board(List(SQUARES) { null })
 
+        /** 이미 만들어 둔 90칸 목록으로 판을 되살립니다(저장된 대국 불러오기). */
+        fun from(cells: List<Piece?>): Board {
+            require(cells.size == SQUARES) { "판은 ${SQUARES}칸이어야 합니다: ${cells.size}" }
+            return Board(cells.toList())
+        }
+
         fun build(setup: (Int, Int) -> Piece?): Board {
             val cells = ArrayList<Piece?>(SQUARES)
             for (y in 0 until HEIGHT) for (x in 0 until WIDTH) cells.add(setup(x, y))

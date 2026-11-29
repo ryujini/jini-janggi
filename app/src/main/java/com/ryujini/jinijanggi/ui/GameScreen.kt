@@ -1,11 +1,15 @@
 package com.ryujini.jinijanggi.ui
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -15,9 +19,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,11 +54,26 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
         game.haptic = { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
     }
     var showInfo by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var askResign by remember { mutableStateOf(false) }
 
     // 판이 끝나면 다음에 보여 줄 전면 광고를 미리 불러 둡니다.
     LaunchedEffect(game.status.over) {
         if (game.status.over) ads?.preload()
+    }
+
+    // 알이 미끄러지는 애니메이션(사용자 수·AI 수 모두).
+    val progress = remember { Animatable(1f) }
+    LaunchedEffect(game.animSeq) {
+        if (game.anim == null) return@LaunchedEffect
+        progress.snapTo(0f)
+        progress.animateTo(
+            1f,
+            animationSpec = tween(GameController.ANIM_MS.toInt(), easing = FastOutSlowInEasing)
+        )
+    }
+    val animUi = game.anim?.let {
+        MoveAnimationUi(it.move, it.piece, it.captured, progress.value)
     }
 
     Box(
@@ -68,16 +88,26 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
         Column(Modifier.fillMaxSize()) {
             TopBar(
                 onLeave = onLeave,
-                onInfo = { showInfo = true }
+                onSettings = { showSettings = true }
             )
             ScoreBar(game)
+
+            // 상대가 잡아 간 내 알 (보드 위쪽 = 상대 진영)
+            CapturedStrip(
+                kinds = game.aiCaptured,
+                side = game.mySide,
+                pieceStyle = game.pieceStyle,
+                label = "잡힌 내 알",
+                alignEnd = false
+            )
+
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
-                val boardWidth = minOf(maxWidth * 0.985f, maxHeight * 0.9f)
+                val boardWidth = minOf(maxWidth * 0.99f, maxHeight * 0.92f)
                 JanggiBoardView(
                     board = game.board,
                     selected = game.selected,
@@ -85,19 +115,32 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                     lastMove = game.lastMove,
                     hint = game.hint,
                     checkSide = game.checkSide,
-                    flipped = game.flipped,
+                    userSide = game.mySide,
+                    boardStyle = game.boardStyle,
+                    pieceStyle = game.pieceStyle,
+                    anim = animUi,
                     onTap = { game.onSquare(it) },
                     modifier = Modifier
                         .size(boardWidth, boardWidth / 0.9f)
                         .align(Alignment.Center)
                 )
             }
+
+            // 내가 잡은 상대 알 (보드 아래쪽 = 내 진영)
+            CapturedStrip(
+                kinds = game.myCaptured,
+                side = game.mySide.other,
+                pieceStyle = game.pieceStyle,
+                label = "잡은 알",
+                alignEnd = true
+            )
+
             StatusBar(game)
             ActionBar(
                 game = game,
                 onResign = { askResign = true }
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
         }
     }
 
@@ -161,20 +204,31 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
         )
     }
 
+    if (showSettings) {
+        SettingsDialog(
+            game = game,
+            onClose = { showSettings = false },
+            onOpenInfo = {
+                showSettings = false
+                showInfo = true
+            }
+        )
+    }
+
     if (showInfo) {
         InfoDialog(onClose = { showInfo = false }, game = game)
     }
 }
 
 @Composable
-private fun TopBar(onLeave: () -> Unit, onInfo: () -> Unit) {
+private fun TopBar(onLeave: () -> Unit, onSettings: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 6.dp, end = 6.dp, top = 6.dp),
+            .padding(start = 6.dp, end = 6.dp, top = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        TextButton(onClick = onLeave) {
+        TextButton(onClick = onLeave, contentPadding = PaddingValues(horizontal = 8.dp)) {
             Text("‹ 그만", color = Ink.muted, fontSize = 14.sp)
         }
         Text(
@@ -183,11 +237,11 @@ private fun TopBar(onLeave: () -> Unit, onInfo: () -> Unit) {
             textAlign = TextAlign.Center,
             fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
             fontWeight = FontWeight.Bold,
-            fontSize = 18.sp,
+            fontSize = 17.sp,
             color = Ink.cream
         )
-        TextButton(onClick = onInfo) {
-            Text("정보", color = Ink.muted, fontSize = 14.sp)
+        TextButton(onClick = onSettings, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Text("설정", color = Ink.muted, fontSize = 14.sp)
         }
     }
 }
@@ -236,7 +290,7 @@ private fun ScorePill(label: String, score: Double, color: Color, isMine: Boolea
         Spacer(Modifier.width(5.dp))
         Text(
             "%.1f".format(score),
-            fontSize = 18.sp,
+            fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
             color = Ink.cream
         )
@@ -248,6 +302,45 @@ private fun ScorePill(label: String, score: Double, color: Color, isMine: Boolea
                     .clip(RoundedCornerShape(3.dp))
                     .background(Ink.gold)
             )
+        }
+    }
+}
+
+/** 잡은 알을 차례대로 쌓아 보여 주는 줄. */
+@Composable
+private fun CapturedStrip(
+    kinds: List<com.ryujini.jinijanggi.game.Kind>,
+    side: Side,
+    pieceStyle: PieceStyle,
+    label: String,
+    alignEnd: Boolean
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(24.dp)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (alignEnd) Arrangement.End else Arrangement.Start
+    ) {
+        if (alignEnd) {
+            CapturedRow(kinds = kinds, side = side, pieceStyle = pieceStyle)
+            if (kinds.isNotEmpty()) Spacer(Modifier.width(6.dp))
+            Text(
+                label,
+                color = Ink.muted.copy(alpha = 0.7f),
+                fontSize = 10.sp,
+                maxLines = 1
+            )
+        } else {
+            Text(
+                label,
+                color = Ink.muted.copy(alpha = 0.7f),
+                fontSize = 10.sp,
+                maxLines = 1
+            )
+            if (kinds.isNotEmpty()) Spacer(Modifier.width(6.dp))
+            CapturedRow(kinds = kinds, side = side, pieceStyle = pieceStyle)
         }
     }
 }
@@ -270,17 +363,21 @@ private fun StatusBar(game: GameController) {
             Text(
                 main,
                 color = Ink.cream,
-                fontSize = 16.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold
             )
             if (game.checkSide != null) {
                 Spacer(Modifier.width(8.dp))
-                Text("장군!", color = Color(0xFFE24A45), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("장군!", color = Color(0xFFE24A45), fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
         }
         if (game.notice.isNotEmpty()) {
             Spacer(Modifier.height(2.dp))
-            Text(game.notice, color = Ink.muted, fontSize = 12.sp)
+            Text(
+                game.notice,
+                color = if (game.hintShowing) Color(0xFF6FE0C0) else Ink.muted,
+                fontSize = 12.sp
+            )
         }
     }
 }
@@ -290,12 +387,16 @@ private fun ActionBar(game: GameController, onResign: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         ActionButton("무르기", game.canUndo) { game.undo() }
         ActionButton("한수쉼", game.canPass) { game.pass() }
-        ActionButton("힌트", game.inGame && !game.status.over && !game.thinking) { game.requestHint() }
+        ActionButton(
+            label = if (game.hintShowing) "힌트 끄기" else "힌트",
+            enabled = game.canHint,
+            active = game.hintShowing
+        ) { game.toggleHint() }
         ActionButton("기권", game.inGame && !game.status.over, danger = true, onClick = onResign)
     }
 }
@@ -305,6 +406,7 @@ private fun RowScope.ActionButton(
     label: String,
     enabled: Boolean,
     danger: Boolean = false,
+    active: Boolean = false,
     onClick: () -> Unit
 ) {
     OutlinedButton(
@@ -312,15 +414,20 @@ private fun RowScope.ActionButton(
         enabled = enabled,
         modifier = Modifier
             .weight(1f)
-            .height(42.dp),
+            .height(40.dp),
         shape = RoundedCornerShape(12.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+        contentPadding = PaddingValues(0.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            width = if (active) 1.4.dp else 1.dp,
+            color = if (active) Color(0xFF4FD1AE) else Ink.cardLine
+        )
     ) {
         Text(
             label,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             color = when {
                 !enabled -> Ink.muted.copy(alpha = 0.4f)
+                active -> Color(0xFF7FE8C8)
                 danger -> Color(0xFFE38C8A)
                 else -> Ink.cream
             }
@@ -343,7 +450,7 @@ fun InfoDialog(onClose: () -> Unit, game: GameController? = null) {
             )
         },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text("한국 장기 9×10, 초(楚)가 먼저 둡니다.", color = Ink.muted, fontSize = 13.sp)
                 Spacer(Modifier.height(10.dp))
                 Text("규칙", color = Ink.gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -376,16 +483,15 @@ fun InfoDialog(onClose: () -> Unit, game: GameController? = null) {
                     fontSize = 11.sp,
                     lineHeight = 16.sp
                 )
-                if (game != null) {
-                    Spacer(Modifier.height(12.dp))
-                    TextButton(onClick = { game.setSoundEnabled(!game.soundOn) }) {
-                        Text(
-                            if (game.soundOn) "효과음 끄기" else "효과음 켜기",
-                            color = Ink.gold,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
+                Spacer(Modifier.height(10.dp))
+                Text("배경음악", color = Ink.gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "바흐 G선상의 아리아, 사티 짐노페디 1번, 파헬벨 캐논은 작곡자 사후 70년이 지난 " +
+                        "퍼블릭 도메인 곡으로, 앱 안에서 직접 합성해 넣었습니다(외부 음원 사용 없음).",
+                    color = Ink.muted.copy(alpha = 0.85f),
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
             }
         },
         confirmButton = {
