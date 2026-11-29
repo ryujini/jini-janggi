@@ -134,7 +134,7 @@ class RulesSanityTest {
         }
         // 직선 d2, 사선 e2. e1 은 궁이 있어 막힙니다.
         assertEquals(
-            setOf("a1d2", "a1b2"),
+            setOf("d1d2", "d1e2"),
             Rules.movesFor(board, 3, 0).map { it.uci() }.toSet()
         )
     }
@@ -145,10 +145,10 @@ class RulesSanityTest {
             if (x == 3 && y == 0) Piece(Side.CHO, Kind.CHARIOT) else null
         }
         val moves = Rules.movesFor(board, 3, 0).map { it.uci() }.toSet()
-        assertTrue("a1d1 이 있어야 합니다: $moves", moves.contains("a1d1"))
-        assertTrue("a1e2 (궁성 사선) 이 있어야 합니다: $moves", moves.contains("a1e2"))
-        assertTrue("a1f3 (궁성 사선 끝) 이 있어야 합니다: $moves", moves.contains("a1f3"))
-        assertFalse(moves.contains("a1g4"))
+        assertTrue("d1a1 이 있어야 합니다: $moves", moves.contains("d1a1"))
+        assertTrue("d1e2 (궁성 사선) 이 있어야 합니다: $moves", moves.contains("d1e2"))
+        assertTrue("d1f3 (궁성 사선 끝) 이 있어야 합니다: $moves", moves.contains("d1f3"))
+        assertFalse(moves.contains("d1g4"))
     }
 
     @Test

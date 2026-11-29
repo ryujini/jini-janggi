@@ -416,24 +416,13 @@ class GameController(context: Context) {
         }
     }
 
-    private fun parseEngineMove(text: String): Move? {
-        val s = text.trim()
-        if (s == "0000" || s == "resign" || s.isEmpty()) return Move.pass(0, 0)
-        if (s.length < 4) return null
-        val fx = squareX(s)
-        val fy = squareY(s.substring(0, 2))
-        val tx = squareX(s.substring(2))
-        val ty = squareY(s.substring(2, 4))
-        if (fx !in 0..8 || tx !in 0..8 || fy !in 0..9 || ty !in 0..9) return null
-        if (fx == tx && fy == ty) return Move.pass(fx, fy)
-        return Move(fx, fy, tx, ty)
-    }
+    private fun parseEngineMove(text: String): Move? = parseUciMove(text)
 
     /** "차 a1→a3" 처럼 읽기 좋게. */
     fun describe(m: Move, on: Board): String {
         if (m.isPass) return "한수쉼"
         val piece = on.at(m.fx, m.fy)
-        val name = piece?.kind?.name ?: "기물"
+        val name = piece?.kind?.korean ?: "기물"
         val from = "" + ('a' + m.fx) + (m.fy + 1)
         val to = "" + ('a' + m.tx) + (m.ty + 1)
         return "$name $from→$to"

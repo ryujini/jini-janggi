@@ -31,7 +31,7 @@ enum class Kind(val fen: Char, val score: Int) {
         SOLDIER -> if (side == Side.CHO) "卒" else "兵"
     }
 
-    val name: String
+    val korean: String
         get() = when (this) {
             GENERAL -> "궁"
             CHARIOT -> "차"
@@ -179,13 +179,37 @@ object Fen {
     }
 }
 
-/** 알파벳-숫자 좌표(a1 ~ i10)를 판 위 좌표로. */
-fun squareX(name: String): Int {
-    val c = name[0]
-    return c - 'a'
+/**
+ * UCI 수 표기("b3c3", "a10a9", 한수쉼 "e2e2")를 판 위 수로 바꿉니다.
+ * 10번 줄은 두 글자라서 글자 위치를 고정하면 안 됩니다.
+ */
+fun parseUciMove(text: String): Move? {
+    val s = text.trim()
+    if (s.isEmpty() || s == "0000" || s == "resign" || s == "(none)") return Move.pass(0, 0)
+    val first = parseSquare(s, 0) ?: return null
+    val second = parseSquare(s, first.second) ?: return null
+    if (second.second != s.length) return null
+    val fx = first.first.first
+    val fy = first.first.second
+    val tx = second.first.first
+    val ty = second.first.second
+    if (fx !in 0 until Board.WIDTH || tx !in 0 until Board.WIDTH) return null
+    if (fy !in 0 until Board.HEIGHT || ty !in 0 until Board.HEIGHT) return null
+    return Move(fx, fy, tx, ty)
 }
 
-fun squareY(name: String): Int {
-    val n = name.substring(1).removeSuffix("e").toIntOrNull() ?: return -1
-    return n - 1
+/** s[start] 부터 한 칸(예: "b3", "a10")을 읽고, 그 좌표와 다음 위치를 돌려줍니다. */
+private fun parseSquare(s: String, start: Int): Pair<Pair<Int, Int>, Int>? {
+    if (start + 1 >= s.length) return null
+    val file = s[start] - 'a'
+    var i = start + 1
+    var rank = 0
+    var digits = 0
+    while (i < s.length && s[i].isDigit() && digits < 2) {
+        rank = rank * 10 + (s[i] - '0')
+        i++
+        digits++
+    }
+    if (digits == 0) return null
+    return Pair(Pair(file, rank - 1), i)
 }
