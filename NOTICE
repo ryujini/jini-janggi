@@ -1,0 +1,14 @@
+지니장기 (jini-janggi)
+Copyright (C) 2026 류지니
+
+이 프로그램은 자유 소프트웨어입니다: GNU 일반 공중 사용 허가서 버전 3
+(GNU General Public License v3)의 조건에 따라 재배포하거나 수정할 수 있습니다.
+전문은 LICENSE 파일을 보세요.
+
+이 앱은 다음 소프트웨어를 포함합니다.
+
+  Fairy-Stockfish
+  Copyright (C) 2018-2022 Fabian Fichter
+  GNU General Public License v3
+  https://github.com/fairy-stockfish/Fairy-Stockfish
+  원본: engine/Fairy-Stockfish/ (커밋 52838835f7234e29fb48fd88eb39fb3c7e46fcfa)

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">지니장기</string>
+
+    <!-- AdMob: 지금은 구글 공식 테스트 ID 입니다.
+         실제 수익을 받으려면 AdMob 콘솔에서 만든 앱 ID / 전면 광고 단위 ID 로 바꾸면 됩니다. -->
+    <string name="admob_app_id" translatable="false">ca-app-pub-3940256099942544~3347511713</string>
+    <string name="admob_interstitial_id" translatable="false">ca-app-pub-3940256099942544/1033173712</string>
+</resources>

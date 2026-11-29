@@ -1,0 +1,100 @@
+package com.ryujini.jinijanggi.ui
+
+import android.app.Activity
+import android.util.Log
+import com.google.android.gms.ads.AdError
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.FullScreenContentCallback
+import com.google.android.gms.ads.LoadAdError
+import com.google.android.gms.ads.interstitial.InterstitialAd
+import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
+import com.ryujini.jinijanggi.R
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * 한 판이 끝났을 때 보여 주는 전면 광고.
+ *
+ * 광고가 아직 안 실렸거나, 비행기 모드처럼 불러오지 못해도 대국 흐름이 막히지 않도록
+ * [showThen] 은 어떤 경우에도 넘겨받은 동작을 정확히 한 번 실행합니다.
+ *
+ * 광고 단위·앱 ID 는 res/values/strings.xml 의 admob_* 값을 바꾸면 갈아끼울 수 있습니다.
+ * (지금은 구글 공식 테스트 ID 입니다.)
+ */
+class InterstitialHelper(private val activity: Activity) {
+
+    private var ad: InterstitialAd? = null
+    private var loading = false
+
+    private val unitId: String by lazy {
+        runCatching { activity.getString(R.string.admob_interstitial_id) }.getOrDefault("")
+    }
+
+    /** 미리 불러 둡니다. 실패해도 조용히 넘어갑니다. */
+    fun preload() {
+        if (ad != null || loading || unitId.isEmpty()) return
+        loading = true
+        try {
+            InterstitialAd.load(
+                activity,
+                unitId,
+                AdRequest.Builder().build(),
+                object : InterstitialAdLoadCallback() {
+                    override fun onAdLoaded(ad: InterstitialAd) {
+                        this@InterstitialHelper.ad = ad
+                        loading = false
+                    }
+
+                    override fun onAdFailedToLoad(error: LoadAdError) {
+                        loading = false
+                        this@InterstitialHelper.ad = null
+                        Log.d("JiniJanggi", "interstitial load failed: ${error.message}")
+                    }
+                }
+            )
+        } catch (e: Exception) {
+            loading = false
+            Log.d("JiniJanggi", "interstitial load exception: ${e.message}")
+        }
+    }
+
+    /**
+     * 광고가 준비돼 있으면 보여 주고, 닫히면(또는 실패하면) [then] 을 실행합니다.
+     * 준비된 광고가 없으면 곧바로 [then] 을 실행하고 다음 판을 위해 미리 불러 둡니다.
+     */
+    fun showThen(then: () -> Unit) {
+        val fired = AtomicBoolean(false)
+        val proceed = {
+            if (fired.compareAndSet(false, true)) then()
+        }
+        val current = ad
+        if (current == null) {
+            preload()
+            proceed()
+            return
+        }
+        ad = null
+        current.fullScreenContentCallback = object : FullScreenContentCallback() {
+            override fun onAdDismissedFullScreenContent() {
+                preload()
+                proceed()
+            }
+
+            override fun onAdFailedToShowFullScreenContent(error: AdError) {
+                Log.d("JiniJanggi", "interstitial show failed: ${error.message}")
+                preload()
+                proceed()
+            }
+
+            override fun onAdShowedFullScreenContent() {
+                // 광고가 떠 있는 동안은 아무 것도 하지 않습니다.
+            }
+        }
+        try {
+            current.show(activity)
+        } catch (e: Exception) {
+            Log.d("JiniJanggi", "interstitial show exception: ${e.message}")
+            preload()
+            proceed()
+        }
+    }
+}

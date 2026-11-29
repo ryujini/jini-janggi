@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 나무 장기알(팔각형) -->
+    <path
+        android:fillColor="#F2DCB2"
+        android:strokeColor="#9C7642"
+        android:strokeWidth="2"
+        android:pathData="M42,34 L66,34 L78,46 L78,70 L66,82 L42,82 L30,70 L30,46 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#B9905A"
+        android:strokeWidth="1.4"
+        android:pathData="M45,38 L63,38 L73,48 L73,68 L63,78 L45,78 L35,68 L35,48 Z" />
+    <!-- 楚 -->
+    <group>
+        <path
+            android:fillColor="#11604F"
+            android:pathData="M38,48 L58,48 L58,52 L38,52 Z" />
+        <path
+            android:fillColor="#11604F"
+            android:pathData="M46,52 L50,52 L50,62 L46,62 Z" />
+        <path
+            android:fillColor="#11604F"
+            android:pathData="M38,62 L58,62 L58,66 L38,66 Z" />
+        <path
+            android:fillColor="#11604F"
+            android:pathData="M40,66 L44,66 L44,76 L40,76 Z" />
+        <path
+            android:fillColor="#11604F"
+            android:pathData="M52,66 L56,66 L56,76 L52,76 Z" />
+    </group>
+</vector>
