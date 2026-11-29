@@ -212,7 +212,7 @@ def build_preview(store_img, fg_img, out_path):
     big = store_img.resize((380, 380), Image.LANCZOS)
     board.alpha_composite(big, (60, 80))
     d.text((60, 480), "스토어 512px 아이콘", font=label_font(26), fill=(243, 231, 205, 255))
-    d.text((60, 516), "초(楚) 진영 진한 청록 車 팔각 장기알", font=label_font(19), fill=(157, 176, 162, 255))
+    d.text((60, 516), "초나라 진영 진한 청록 車 팔각 장기알", font=label_font(19), fill=(157, 176, 162, 255))
 
     rnd = big.convert("RGBA")
     mask = Image.new("L", big.size, 0)
