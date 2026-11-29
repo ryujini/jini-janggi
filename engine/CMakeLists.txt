@@ -61,6 +61,11 @@ set(SOURCES
 
 add_executable(janggi ${SOURCES})
 
+# 데스크톱(리눅스) 빌드에서는 pthread 가 필요합니다. 안드로이드에서는 비어 있습니다.
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+find_package(Threads REQUIRED)
+target_link_libraries(janggi PRIVATE Threads::Threads)
+
 target_compile_definitions(janggi PRIVATE
     LARGEBOARDS              # 9x10 장기판까지 지원하는 큰 판 빌드
     PRECOMPUTED_MAGICS       # 큰 판용 미리 계산된 매직 넘버 사용

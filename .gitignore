@@ -11,3 +11,4 @@
 *.apk
 *.aab
 engine/build*
+app/src/main/jniLibs/
