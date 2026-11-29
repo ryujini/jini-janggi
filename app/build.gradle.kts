@@ -1,14 +1,27 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
-// 릴리스 서명: CI 에 SIGNING_KEY_BASE64 secret 이 있으면 그 열쇠로 서명하고,
-// 없으면 안드로이드 표준 debug 열쇠로 서명합니다(설치는 그대로 됩니다).
-val signingKeyFile: File? = System.getenv("SIGNING_KEY_FILE")
-    ?.let { File(it) }
-    ?.takeIf { it.isFile }
+// 릴리스 서명: 고정 release 키로 서명합니다.
+//  - SIGNING_KEY_FILE : 미리 풀어 둔 키스토어 파일 경로 (CI 가 secret 을 base64 로 풀어 둠)
+//  - SIGNING_KEYSTORE_B64 : 키스토어를 base64 로 담은 secret (있으면 여기서 직접 풉니다)
+// 둘 다 없으면(로컬 실험 빌드) 안드로이드 표준 debug 열쇠로 서명합니다.
+val signingKeyFile: File? = run {
+    val direct = System.getenv("SIGNING_KEY_FILE")?.let { File(it) }?.takeIf { it.isFile }
+    if (direct != null) return@run direct
+    val b64 = System.getenv("SIGNING_KEYSTORE_B64")?.trim()?.takeIf { it.isNotEmpty() } ?: return@run null
+    runCatching {
+        val f = File(rootProject.layout.buildDirectory.get().asFile, "signing/release.jks")
+        f.parentFile?.mkdirs()
+        f.writeBytes(Base64.getDecoder().decode(b64))
+        f
+    }.getOrNull()
+}
 val hasSigningKey = signingKeyFile != null
+val signingAlias: String? = System.getenv("SIGNING_KEY_ALIAS") ?: System.getenv("SIGNING_ALIAS")
 
 android {
     namespace = "com.ryujini.jinijanggi"
@@ -18,8 +31,8 @@ android {
         applicationId = "com.ryujini.jinijanggi"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
 
         // 폰: arm64-v8a, 에뮬레이터: x86_64. 두 ABI 모두 Fairy-Stockfish 를 함께 넣습니다.
         ndk {
@@ -29,10 +42,11 @@ android {
 
     signingConfigs {
         if (hasSigningKey) {
+            require(signingAlias != null) { "SIGNING_KEY_ALIAS secret 이 필요합니다" }
             create("release") {
                 storeFile = signingKeyFile
                 storePassword = System.getenv("SIGNING_STORE_PASS")
-                keyAlias = System.getenv("SIGNING_ALIAS")
+                keyAlias = signingAlias
                 keyPassword = System.getenv("SIGNING_KEY_PASS")
                 storeType = if (signingKeyFile!!.name.endsWith(".jks")) "JKS" else "PKCS12"
             }

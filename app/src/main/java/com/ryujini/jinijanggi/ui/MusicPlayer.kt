@@ -7,7 +7,8 @@ import com.ryujini.jinijanggi.R
 /**
  * 배경음악.
  *
- * 퍼블릭 도메인 클래식 세 곡을 앱 안에 직접 합성해 넣었습니다(res/raw).
+ * 가야금·대금·장구로 연주하는 한국 전통 5음계 선율 세 곡을 앱 안에 직접
+ * 합성해 넣었습니다(res/raw). 모두 전통 선율을 바탕으로 한 순수 합성입니다.
  * 기본값은 '없음'이고, 설정에서 고르면 그때부터 조용히 반복 재생합니다.
  * 앱이 뒤로 가면(onPause/onStop) 멈추고, 돌아오면(onResume) 이어서 재생합니다.
  */
@@ -15,9 +16,9 @@ object MusicPlayer {
 
     enum class Track(val label: String, val note: String, val rawId: Int) {
         NONE("없음", "조용히 두기", 0),
-        AIR("G선상의 아리아", "바흐 · 느린 현악", R.raw.bgm_air),
-        GYMNO("짐노페디 1번", "사티 · 고요한 피아노", R.raw.bgm_gymnopedie),
-        CANON("캐논", "파헬벨 · 따뜻한 현악", R.raw.bgm_canon);
+        ARIRANG("아리랑 변주", "가야금 · 대금 · 장구", R.raw.bgm_arirang),
+        DORAJI("도라지타령", "흥겨운 민요 장단", R.raw.bgm_doraji),
+        PYEONGJO("궁중 평조", "느리고 장엄한 정악", R.raw.bgm_pyeongjo);
 
         companion object {
             fun byName(name: String?): Track =

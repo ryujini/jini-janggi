@@ -3,8 +3,11 @@ package com.ryujini.jinijanggi.ui
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,8 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -36,16 +39,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ryujini.jinijanggi.game.GameController
+import com.ryujini.jinijanggi.game.Kind
+import com.ryujini.jinijanggi.game.Outcome
+import com.ryujini.jinijanggi.game.PlayerClock
 import com.ryujini.jinijanggi.game.Rules
 import com.ryujini.jinijanggi.game.Side
+import com.ryujini.jinijanggi.game.TimeControl
+import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.random.Random
 
 @Composable
 fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Unit) {
@@ -56,10 +73,21 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
     var showInfo by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var askResign by remember { mutableStateOf(false) }
+    var showResult by remember { mutableStateOf(false) }
 
     // 판이 끝나면 다음에 보여 줄 전면 광고를 미리 불러 둡니다.
     LaunchedEffect(game.status.over) {
         if (game.status.over) ads?.preload()
+    }
+
+    // 결과 연출(승리 꽃가루 / 패배 비네팅)을 먼저 보여 주고, 잠시 뒤 결과창을 띄웁니다.
+    LaunchedEffect(game.status.kind) {
+        if (!game.status.over) {
+            showResult = false
+            return@LaunchedEffect
+        }
+        delay(2400)
+        showResult = true
     }
 
     // 알이 미끄러지는 애니메이션(사용자 수·AI 수 모두).
@@ -76,6 +104,17 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
         MoveAnimationUi(it.move, it.piece, it.captured, progress.value)
     }
 
+    // 장군! — 보드 흔들림
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(game.checkSeq) {
+        if (game.checkSeq <= 0) return@LaunchedEffect
+        shake.snapTo(0f)
+        repeat(3) { i ->
+            shake.animateTo(if (i % 2 == 0) 1f else -1f, tween(56, easing = LinearEasing))
+        }
+        shake.animateTo(0f, tween(90))
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -86,11 +125,9 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
             )
     ) {
         Column(Modifier.fillMaxSize()) {
-            TopBar(
-                onLeave = onLeave,
-                onSettings = { showSettings = true }
-            )
+            TopBar(onLeave = onLeave, onSettings = { showSettings = true })
             ScoreBar(game)
+            ClockBar(game)
 
             // 상대가 잡아 간 내 알 (보드 위쪽 = 상대 진영)
             CapturedStrip(
@@ -125,6 +162,7 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                     modifier = Modifier
                         .size(boardW, boardH)
                         .align(Alignment.Center)
+                        .graphicsLayer { translationX = shake.value * 7f }
                 )
             }
 
@@ -144,9 +182,22 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
             )
             Spacer(Modifier.height(8.dp))
         }
+
+        // 장군! 배너 + 금빛·적빛 섬광
+        CheckBanner(seq = game.checkSeq)
+
+        // 승리/패배 연출
+        if (game.status.over) {
+            ResultEffect(
+                outcome = game.status.outcome(game.mySide),
+                title = game.status.title,
+                detail = game.status.detail,
+                onTap = { showResult = true }
+            )
+        }
     }
 
-    if (game.status.over) {
+    if (showResult && game.status.over) {
         AlertDialog(
             onDismissRequest = { },
             containerColor = Ink.card,
@@ -155,7 +206,7 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
             title = {
                 Text(
                     game.status.title,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                    fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold,
                     fontSize = 24.sp
                 )
@@ -171,6 +222,11 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                         ),
                         color = Ink.muted,
                         fontSize = 13.sp
+                    )
+                    Text(
+                        "총 ${if (game.records.isEmpty()) 0 else game.records.first().moveCount}수 · 대국이력에 저장됨",
+                        color = Ink.muted.copy(alpha = 0.8f),
+                        fontSize = 12.sp
                     )
                 }
             },
@@ -222,6 +278,248 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
     }
 }
 
+/* ------------------------------------------------------------ 장군! 배너 */
+
+@Composable
+private fun CheckBanner(seq: Int) {
+    var visible by remember { mutableStateOf(false) }
+    var key by remember { mutableStateOf(0) }
+    val scale = remember { Animatable(0.6f) }
+    val flash = remember { Animatable(0f) }
+
+    LaunchedEffect(seq) {
+        if (seq <= 0) return@LaunchedEffect
+        key += 1
+        visible = true
+        scale.snapTo(0.55f)
+        flash.snapTo(1f)
+        scale.animateTo(1f, tween(180, easing = FastOutSlowInEasing))
+        flash.animateTo(0f, tween(520))
+        delay(900)
+        scale.animateTo(1.06f, tween(260))
+        visible = false
+    }
+
+    if (!visible) return
+
+    Box(Modifier.fillMaxSize()) {
+        // 금빛·적빛 섬광
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        listOf(
+                            Color(0xFFFFC95E).copy(alpha = 0.34f * flash.value),
+                            Color(0xFFE24A45).copy(alpha = 0.18f * flash.value),
+                            Color(0x00000000)
+                        )
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                    alpha = if (visible) 1f else 0f
+                }
+                .clip(RoundedCornerShape(18.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xF2A8201C), Color(0xF2C8451F), Color(0xF2A8201C))
+                    )
+                )
+                .border(
+                    2.5.dp,
+                    Brush.horizontalGradient(listOf(Color(0xFFFFD98A), Color(0xFFFFF3CF), Color(0xFFFFD98A))),
+                    RoundedCornerShape(18.dp)
+                )
+                .padding(horizontal = 30.dp, vertical = 14.dp)
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    "將軍!",
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 40.sp,
+                    color = Color(0xFFFFF6DC),
+                    letterSpacing = 6.sp
+                )
+                Text(
+                    "(장군!)",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFFFE0A8),
+                    letterSpacing = 2.sp
+                )
+            }
+        }
+    }
+}
+
+/* ------------------------------------------------------------ 승리·패배 연출 */
+
+@Composable
+private fun ResultEffect(outcome: Outcome, title: String, detail: String, onTap: () -> Unit) {
+    val t = remember { Animatable(0f) }
+    val banner = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        banner.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+        t.animateTo(1f, tween(3400, easing = LinearEasing))
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable { onTap() }
+    ) {
+        when (outcome) {
+            Outcome.WIN -> {
+                // 밝은 금빛 섬광
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                listOf(
+                                    Color(0xFFFFD98A).copy(alpha = 0.30f * (1f - t.value * 0.75f)),
+                                    Color(0x00000000)
+                                )
+                            )
+                        )
+                )
+                Confetti(t.value)
+            }
+            Outcome.LOSE -> {
+                // 어두운 비네팅 — 화면 가장자리가 무겁게 가라앉습니다.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0x00000000),
+                                    Color(0x66000000),
+                                    Color(0xCC05080A)
+                                ),
+                                center = Offset.Unspecified,
+                                radius = 1400f
+                            )
+                        )
+                )
+            }
+            Outcome.DRAW -> {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color(0x33000000))
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier.align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = when (outcome) {
+                    Outcome.WIN -> "승리!"
+                    Outcome.LOSE -> "패배"
+                    Outcome.DRAW -> "무승부"
+                },
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 62.sp,
+                letterSpacing = 4.sp,
+                color = when (outcome) {
+                    Outcome.WIN -> Color(0xFFFFE7A8)
+                    Outcome.LOSE -> Color(0xFFB9C6C0)
+                    Outcome.DRAW -> Ink.cream
+                },
+                modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = 0.7f + 0.3f * banner.value
+                        scaleY = 0.7f + 0.3f * banner.value
+                        alpha = banner.value
+                    }
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                title,
+                color = Ink.cream,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.graphicsLayer { alpha = banner.value }
+            )
+            if (detail.isNotEmpty()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    detail,
+                    color = Ink.muted,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .padding(horizontal = 32.dp)
+                        .graphicsLayer { alpha = banner.value },
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+/** 승리 꽃가루 — 위에서 쏟아져 내리며 회전합니다. */
+@Composable
+private fun Confetti(progress: Float) {
+    val pieces = remember {
+        val rnd = Random(20261130)
+        val colors = listOf(
+            Color(0xFFFFD166), Color(0xFFEF476F), Color(0xFF06D6A0),
+            Color(0xFF118AB2), Color(0xFFFFF3C4), Color(0xFFE76F51)
+        )
+        List(150) {
+            ConfettiPiece(
+                x = rnd.nextFloat(),
+                y0 = rnd.nextFloat() * 1.2f - 0.2f,
+                speed = 0.75f + rnd.nextFloat() * 1.1f,
+                size = 7f + rnd.nextFloat() * 8f,
+                color = colors[rnd.nextInt(colors.size)],
+                rot = rnd.nextFloat() * 360f,
+                sway = rnd.nextFloat() * 6f
+            )
+        }
+    }
+    androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        pieces.forEach { p ->
+            val y = ((p.y0 + progress * p.speed) % 1.25f) * h - h * 0.1f
+            val x = p.x * w + sin((progress * 7f + p.sway).toDouble() * PI).toFloat() * 18f
+            rotate(degrees = p.rot + progress * 620f, pivot = Offset(x, y)) {
+                drawRoundRect(
+                    color = p.color.copy(alpha = 0.92f),
+                    topLeft = Offset(x, y),
+                    size = Size(p.size, p.size * 0.55f),
+                    cornerRadius = CornerRadius(1.6f)
+                )
+            }
+        }
+    }
+}
+
+private data class ConfettiPiece(
+    val x: Float,
+    val y0: Float,
+    val speed: Float,
+    val size: Float,
+    val color: Color,
+    val rot: Float,
+    val sway: Float
+)
+
+/* ------------------------------------------------------------ 위쪽 바 */
+
 @Composable
 private fun TopBar(onLeave: () -> Unit, onSettings: () -> Unit) {
     Row(
@@ -237,7 +535,7 @@ private fun TopBar(onLeave: () -> Unit, onSettings: () -> Unit) {
             "지니장기",
             modifier = Modifier.weight(1f),
             textAlign = TextAlign.Center,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+            fontFamily = FontFamily.Serif,
             fontWeight = FontWeight.Bold,
             fontSize = 17.sp,
             color = Ink.cream
@@ -279,12 +577,102 @@ private fun ScoreBar(game: GameController) {
     }
 }
 
+/** 대국 시간 — 나와 AI 각각의 남은 시간과 남은 초읽기 횟수. */
+@Composable
+private fun ClockBar(game: GameController) {
+    val tc = game.timeControl
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ClockPill(
+            side = Side.CHO,
+            clock = game.choClock,
+            tc = tc,
+            active = !game.status.over && game.turn == Side.CHO,
+            isMine = game.mySide == Side.CHO
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            if (tc.unlimited) "무제한" else "제한 ${tc.label} · ${tc.byoyomiMs / 1000}초×${tc.byoyomiCount}",
+            color = Ink.muted.copy(alpha = 0.85f),
+            fontSize = 9.sp
+        )
+        Spacer(Modifier.weight(1f))
+        ClockPill(
+            side = Side.HAN,
+            clock = game.hanClock,
+            tc = tc,
+            active = !game.status.over && game.turn == Side.HAN,
+            isMine = game.mySide == Side.HAN
+        )
+    }
+}
+
+@Composable
+private fun ClockPill(
+    side: Side,
+    clock: PlayerClock,
+    tc: TimeControl,
+    active: Boolean,
+    isMine: Boolean
+) {
+    val color = if (side == Side.CHO) Color(0xFF63B9A0) else Color(0xFFE08A87)
+    val low = !tc.unlimited && clock.displayMs <= 10_000L
+    val shape = RoundedCornerShape(9.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(if (active) color.copy(alpha = 0.16f) else Color(0x10FFFFFF))
+            .border(
+                if (active) 1.4.dp else 1.dp,
+                if (active) color.copy(alpha = 0.85f) else Ink.cardLine,
+                shape
+            )
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            side.korean,
+            fontFamily = FontFamily.Serif,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            color = color
+        )
+        if (isMine) {
+            Spacer(Modifier.width(3.dp))
+            Text("나", color = Ink.gold, fontSize = 8.sp)
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(
+            if (tc.unlimited) "∞" else PlayerClock.format(clock.displayMs),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = when {
+                tc.unlimited -> Ink.muted
+                low -> Color(0xFFFF6B5E)
+                else -> Ink.cream
+            }
+        )
+        if (!tc.unlimited && clock.inByoyomi) {
+            Spacer(Modifier.width(5.dp))
+            Text(
+                "초읽기 ${clock.byoyomiLeft}회",
+                color = if (clock.byoyomiLeft <= 1) Color(0xFFFF9A8F) else Ink.muted,
+                fontSize = 8.sp
+            )
+        }
+    }
+}
+
 @Composable
 private fun ScorePill(label: String, score: Double, color: Color, isMine: Boolean) {
     Row(verticalAlignment = Alignment.Bottom) {
         Text(
             label,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+            fontFamily = FontFamily.Serif,
             fontWeight = FontWeight.Bold,
             fontSize = 16.sp,
             color = color
@@ -311,7 +699,7 @@ private fun ScorePill(label: String, score: Double, color: Color, isMine: Boolea
 /** 잡은 알을 차례대로 쌓아 보여 주는 줄. */
 @Composable
 private fun CapturedStrip(
-    kinds: List<com.ryujini.jinijanggi.game.Kind>,
+    kinds: List<Kind>,
     side: Side,
     pieceStyle: PieceStyle,
     label: String,
@@ -447,7 +835,7 @@ fun InfoDialog(onClose: () -> Unit, game: GameController? = null) {
         title = {
             Text(
                 "지니장기",
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.Bold
             )
         },
@@ -464,6 +852,16 @@ fun InfoDialog(onClose: () -> Unit, game: GameController? = null) {
                         "· 한수쉼이 있고, 양쪽이 잇달아 쉬면 점수로 승부를 냅니다.\n" +
                         "· 빅장(두 궁이 마주 봄)은 무승부입니다.\n" +
                         "· 점수: 차13 · 포7 · 마5 · 상3 · 사3 · 졸병2, 한(漢)은 덤 1.5점.",
+                    color = Ink.muted,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+                Spacer(Modifier.height(10.dp))
+                Text("대국 시간", color = Ink.gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "· 기본은 제한시간 3분 + 초읽기 30초 3회입니다(홈에서 5분·10분·무제한 선택).\n" +
+                        "· 제한시간을 다 쓰면 초읽기 30초 안에 두어야 하고, 10초 이하에서 초침 소리가 납니다.\n" +
+                        "· 초읽기 3회를 다 쓰면 시간패입니다.",
                     color = Ink.muted,
                     fontSize = 12.sp,
                     lineHeight = 18.sp
@@ -488,8 +886,8 @@ fun InfoDialog(onClose: () -> Unit, game: GameController? = null) {
                 Spacer(Modifier.height(10.dp))
                 Text("배경음악", color = Ink.gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "바흐 G선상의 아리아, 사티 짐노페디 1번, 파헬벨 캐논은 작곡자 사후 70년이 지난 " +
-                        "퍼블릭 도메인 곡으로, 앱 안에서 직접 합성해 넣었습니다(외부 음원 사용 없음).",
+                    "가야금·대금·장구로 연주하는 한국 전통 5음계 선율 세 곡(아리랑 변주, 도라지타령, 궁중 평조)을 " +
+                        "앱 안에서 직접 합성해 넣었습니다(외부 음원 사용 없음). 모두 전통 선율을 바탕으로 한 순수 창작 합성입니다.",
                     color = Ink.muted.copy(alpha = 0.85f),
                     fontSize = 11.sp,
                     lineHeight = 16.sp

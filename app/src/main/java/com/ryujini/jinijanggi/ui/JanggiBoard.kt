@@ -73,8 +73,8 @@ fun JanggiBoardView(
     hint: Move?,
     checkSide: Side?,
     userSide: Side,
-    boardStyle: BoardStyle = BoardStyle.PINE,
-    pieceStyle: PieceStyle = PieceStyle.CLASSIC,
+    boardStyle: BoardStyle = BoardStyle.PRESSED_WOOD,
+    pieceStyle: PieceStyle = PieceStyle.IVORY_3D,
     anim: MoveAnimationUi? = null,
     onTap: (Int) -> Unit,
     modifier: Modifier = Modifier
@@ -89,7 +89,9 @@ fun JanggiBoardView(
     val targetIndexes = targets.map { Rules.index(it.tx, it.ty) }.toSet()
     val checkIndex = checkSide?.let { board.kingSquare(it) } ?: -1
     val onDark = boardStyle.face[1].luminance() < 0.42f
-    val pickColor = if (onDark) Color(0xFF5FD3B2) else Ink.cho
+    // 이동 가능한 빈 칸은 붉은 [ ] 모서리 브래킷, 잡을 수 있는 알은 붉은 링.
+    val targetColor = if (onDark) Color(0xFFFF6B5E) else Color(0xFFC4241C)
+    val pickColor = targetColor
 
     Canvas(
         modifier = modifier.pointerInput(userSide, board) {
@@ -108,11 +110,24 @@ fun JanggiBoardView(
         drawLastMoveUnder(geo, lastMove, userSide)
         if (hint != null && !hint.isPass) drawHint(geo, hint, userSide)
 
-        // 선택 표시(알 아래에 깔리는 빛)
+        // 선택한 알의 발광 — 파란 빛 위에 금빛 테를 한 겹
         if (selected != null) {
             val c = geo.point(Rules.xOf(selected), Rules.yOf(selected), userSide)
-            drawCircle(Ink.gold.copy(alpha = 0.22f), geo.cell * 0.60f, c)
-            drawCircle(Ink.gold.copy(alpha = 0.55f), geo.cell * 0.52f, c, style = Stroke(2.4f))
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF3D7BFF).copy(alpha = 0.42f),
+                        Color(0xFF3D7BFF).copy(alpha = 0.14f),
+                        Color(0x00000000)
+                    ),
+                    center = c,
+                    radius = geo.cell * 0.86f
+                ),
+                radius = geo.cell * 0.86f,
+                center = c
+            )
+            drawCircle(Ink.gold.copy(alpha = 0.85f), geo.cell * 0.545f, c, style = Stroke(geo.cell * 0.05f))
+            drawCircle(Color(0xFF8FB6FF).copy(alpha = 0.55f), geo.cell * 0.60f, c, style = Stroke(geo.cell * 0.022f))
         }
 
         val animTo = anim?.let { Rules.index(it.move.tx, it.move.ty) } ?: -1
@@ -377,6 +392,33 @@ private fun DrawScope.drawLastMoveOver(geo: Geo, m: Move?, userSide: Side) {
     }
 }
 
+/** 이동 가능한 빈 칸에 붉은 [ ] 모서리 브래킷을 그립니다. */
+private fun DrawScope.drawTargetBrackets(c: Offset, cell: Float, color: Color) {
+    val d = cell * 0.40f
+    val arm = cell * 0.19f
+    val w = cell * 0.052f
+    // 가운데 점으로 칸을 살짝 밝힌다
+    drawCircle(color.copy(alpha = 0.16f), cell * 0.20f, c)
+    for (sx in intArrayOf(-1, 1)) for (sy in intArrayOf(-1, 1)) {
+        val cx = c.x + sx * d
+        val cy = c.y + sy * d
+        drawLine(
+            color.copy(alpha = 0.95f),
+            Offset(cx - sx * arm, cy),
+            Offset(cx, cy),
+            w,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color.copy(alpha = 0.95f),
+            Offset(cx, cy),
+            Offset(cx, cy - sy * arm),
+            w,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
 private fun DrawScope.drawHint(geo: Geo, m: Move, userSide: Side) {
     val from = geo.point(m.fx, m.fy, userSide)
     val to = geo.point(m.tx, m.ty, userSide)
@@ -414,8 +456,7 @@ private fun DrawScope.drawPieces(
         val y = Rules.yOf(i)
         val p = geo.point(x, y, userSide)
         if (board.at(x, y) == null) {
-            drawCircle(pickColor.copy(alpha = 0.45f), geo.cell * 0.14f, p)
-            drawCircle(pickColor.copy(alpha = 0.18f), geo.cell * 0.26f, p)
+            drawTargetBrackets(p, geo.cell, pickColor)
         }
     }
 
@@ -442,7 +483,8 @@ private fun DrawScope.drawPieces(
         val y = Rules.yOf(i)
         if (board.at(x, y) != null) {
             val p = geo.point(x, y, userSide)
-            drawCircle(pickColor.copy(alpha = 0.85f), geo.cell * 0.52f, p, style = Stroke(geo.cell * 0.06f))
+            drawCircle(pickColor.copy(alpha = 0.90f), geo.cell * 0.55f, p, style = Stroke(geo.cell * 0.055f))
+            drawCircle(Color.White.copy(alpha = 0.35f), geo.cell * 0.49f, p, style = Stroke(geo.cell * 0.016f))
         }
     }
 }
@@ -509,9 +551,11 @@ private fun DrawScope.drawPiece(
         )
     )
 
-    // 4) 테두리와 안쪽 홈
-    drawPath(octagon(center, r * 0.985f), style.edge.copy(alpha = 0.92f * a), style = Stroke(width = r * 0.075f))
-    drawPath(octagon(center, r * 0.80f), style.innerRing.copy(alpha = 0.5f * a), style = Stroke(width = r * 0.03f))
+    // 4) 테두리 — 두꺼운 회색 입체 테(옆면이 도드라지게)
+    drawPath(octagon(center, r * 0.985f), style.edge.copy(alpha = 0.95f * a), style = Stroke(width = r * 0.115f))
+    // 테 안쪽의 밝은 사면(빛 받는 윗면 → 회색 테로 이어지는 단면)
+    drawPath(octagon(center, r * 0.905f), Color.White.copy(alpha = 0.30f * a), style = Stroke(width = r * 0.045f))
+    drawPath(octagon(center, r * 0.83f), style.innerRing.copy(alpha = 0.55f * a), style = Stroke(width = r * 0.022f))
 
     // 5) 윗면 하이라이트(왼쪽 위)와 그늘(오른쪽 아래)
     drawArc(
@@ -541,7 +585,7 @@ private fun DrawScope.drawPiece(
     // 7) 한자 — 음각처럼 아래에 그림자, 위에 글자
     val hanja = piece.kind.hanja(piece.side)
     val paint = piecePaint
-    paint.textSize = r * 1.02f
+    paint.textSize = r * 1.10f
     val fm = paint.fontMetrics
     val baseline = center.y - (fm.ascent + fm.descent) / 2f
 

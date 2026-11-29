@@ -6,18 +6,21 @@ import android.media.SoundPool
 import com.ryujini.jinijanggi.R
 
 /**
- * 장기알 소리.
+ * 장기 소리.
  *
  * 미리 만들어 둔 나무 타격음(res/raw)을 SoundPool 로 짧게 재생합니다.
- * 전자음(ToneGenerator) 대신 실제 나무 장기알을 판에 놓는 소리를 씁니다.
+ * 착수음은 piece_1~4 네 가지를 번갈아 써서 같은 소리가 반복되지 않습니다.
  */
 object SoundFx {
 
     private var pool: SoundPool? = null
     private var pickId = 0
-    private var placeId = 0
     private var captureId = 0
     private var checkId = 0
+    private var winId = 0
+    private var loseId = 0
+    private var tickId = 0
+    private var moveIds: IntArray = IntArray(0)
     private var loaded = false
 
     fun init(context: Context) {
@@ -25,7 +28,7 @@ object SoundFx {
         val app = context.applicationContext
         pool = try {
             SoundPool.Builder()
-                .setMaxStreams(6)
+                .setMaxStreams(8)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_GAME)
@@ -38,10 +41,18 @@ object SoundFx {
         }
         val p = pool ?: return
         p.setOnLoadCompleteListener { _, _, status -> if (status == 0) loaded = true }
+        moveIds = intArrayOf(
+            runCatching { p.load(app, R.raw.piece_1, 1) }.getOrDefault(0),
+            runCatching { p.load(app, R.raw.piece_2, 1) }.getOrDefault(0),
+            runCatching { p.load(app, R.raw.piece_3, 1) }.getOrDefault(0),
+            runCatching { p.load(app, R.raw.piece_4, 1) }.getOrDefault(0)
+        )
         pickId = runCatching { p.load(app, R.raw.piece_pick, 1) }.getOrDefault(0)
-        placeId = runCatching { p.load(app, R.raw.piece_place, 1) }.getOrDefault(0)
         captureId = runCatching { p.load(app, R.raw.piece_capture, 1) }.getOrDefault(0)
-        checkId = runCatching { p.load(app, R.raw.piece_check, 1) }.getOrDefault(0)
+        checkId = runCatching { p.load(app, R.raw.check, 1) }.getOrDefault(0)
+        winId = runCatching { p.load(app, R.raw.win, 1) }.getOrDefault(0)
+        loseId = runCatching { p.load(app, R.raw.lose, 1) }.getOrDefault(0)
+        tickId = runCatching { p.load(app, R.raw.tick, 1) }.getOrDefault(0)
     }
 
     private fun play(id: Int, volume: Float = 1f, rate: Float = 1f) {
@@ -59,26 +70,40 @@ object SoundFx {
         play(pickId, 0.55f)
     }
 
-    /** 알을 판에 놓을 때의 '딱' 소리. 잡는 수는 조금 더 단단하게. */
+    /** 알을 판에 놓을 때의 묵직한 '탁!'. 잡는 수는 조금 더 단단하게. */
     fun move(enabled: Boolean, capture: Boolean) {
         if (!enabled) return
         if (capture) {
             play(captureId, 0.95f)
         } else {
-            // 매번 같은 소리가 되지 않게 아주 살짝 높낮이를 흔든다.
-            val rate = 0.97f + (0..6).random() * 0.012f
-            play(placeId, 0.9f, rate)
+            val pool = moveIds.filter { it != 0 }
+            if (pool.isEmpty()) return
+            play(pool.random(), 0.95f)
         }
     }
 
+    /** 장군! — 징과 북이 함께 울리는 소리. */
     fun check(enabled: Boolean) {
         if (!enabled) return
-        play(checkId, 0.9f)
+        play(checkId, 0.95f)
     }
 
+    /** 승리 팡파르. */
     fun win(enabled: Boolean) {
         if (!enabled) return
-        play(checkId, 0.8f)
+        play(winId, 0.95f)
+    }
+
+    /** 패배 — 낮게 가라앉는 선율. */
+    fun lose(enabled: Boolean) {
+        if (!enabled) return
+        play(loseId, 0.9f)
+    }
+
+    /** 초읽기 초침. */
+    fun tick(enabled: Boolean) {
+        if (!enabled) return
+        play(tickId, 0.75f)
     }
 
     fun release() {

@@ -33,7 +33,10 @@ class StoredGame(
     val choCaptured: List<Kind>,
     val hanCaptured: List<Kind>,
     val history: List<StoredSnapshot>,
-    val moves: List<Move>
+    val moves: List<Move>,
+    val timeControlId: String = TimeControl.DEFAULT.id,
+    val choClock: PlayerClock? = null,
+    val hanClock: PlayerClock? = null
 )
 
 object GameStore {
@@ -91,7 +94,10 @@ object GameStore {
         passStreak: Int,
         choCaptured: List<Kind>,
         hanCaptured: List<Kind>,
-        moves: List<Move>
+        moves: List<Move>,
+        timeControlId: String = TimeControl.DEFAULT.id,
+        choClock: PlayerClock? = null,
+        hanClock: PlayerClock? = null
     ): String = buildString {
         append(HEADER).append('\n')
         append("mySide=").append(mySide.name).append('\n')
@@ -104,6 +110,9 @@ object GameStore {
         append("pass=").append(passStreak).append('\n')
         append("choCap=").append(kindsToText(choCaptured)).append('\n')
         append("hanCap=").append(kindsToText(hanCaptured)).append('\n')
+        append("time=").append(timeControlId).append('\n')
+        append("choClock=").append(clockToText(choClock)).append('\n')
+        append("hanClock=").append(clockToText(hanClock)).append('\n')
         append("moves=").append(moves.joinToString(",") { it.uci() })
     }
 
@@ -151,7 +160,10 @@ object GameStore {
             choCaptured = choCaptured,
             hanCaptured = hanCaptured,
             history = history,
-            moves = moves
+            moves = moves,
+            timeControlId = map["time"] ?: TimeControl.DEFAULT.id,
+            choClock = textToClock(map["choClock"]),
+            hanClock = textToClock(map["hanClock"])
         )
     }
 
@@ -204,4 +216,19 @@ object GameStore {
 
     private fun textToKinds(text: String): List<Kind> =
         text.mapNotNull { c -> Kind.values().firstOrNull { it.fen == c } }
+
+    private fun clockToText(c: PlayerClock?): String =
+        if (c == null) "-" else "${c.mainMs},${c.byoyomiLeft},${c.byoyomiMs},${if (c.inByoyomi) 1 else 0}"
+
+    private fun textToClock(text: String?): PlayerClock? {
+        if (text.isNullOrBlank() || text == "-") return null
+        val f = text.split(',')
+        if (f.size < 4) return null
+        return PlayerClock(
+            mainMs = f[0].toLongOrNull() ?: return null,
+            byoyomiLeft = f[1].toIntOrNull() ?: 0,
+            byoyomiMs = f[2].toLongOrNull() ?: 0L,
+            inByoyomi = f[3] == "1"
+        )
+    }
 }

@@ -10,10 +10,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.google.android.gms.ads.MobileAds
 import com.ryujini.jinijanggi.game.GameController
+import com.ryujini.jinijanggi.game.GameRecord
 import com.ryujini.jinijanggi.ui.GameScreen
+import com.ryujini.jinijanggi.ui.HistoryScreen
 import com.ryujini.jinijanggi.ui.InterstitialHelper
 import com.ryujini.jinijanggi.ui.JiniJanggiTheme
 import com.ryujini.jinijanggi.ui.MusicPlayer
+import com.ryujini.jinijanggi.ui.ReplayScreen
 import com.ryujini.jinijanggi.ui.SoundFx
 import com.ryujini.jinijanggi.ui.StartScreen
 
@@ -21,6 +24,13 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var game: GameController
     private lateinit var ads: InterstitialHelper
+
+    private sealed interface Screen {
+        data object Home : Screen
+        data object Game : Screen
+        data object History : Screen
+        data class Replay(val record: GameRecord) : Screen
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,32 +42,51 @@ class MainActivity : ComponentActivity() {
         runCatching { MobileAds.initialize(this) { } }
         setContent {
             JiniJanggiTheme {
-                var playing by remember { mutableStateOf(false) }
+                var screen by remember { mutableStateOf<Screen>(Screen.Home) }
 
-                BackHandler(enabled = playing) {
-                    game.leaveGame()
-                    playing = false
+                BackHandler(enabled = screen != Screen.Home) {
+                    screen = when (val s = screen) {
+                        Screen.Game -> {
+                            game.leaveGame()
+                            Screen.Home
+                        }
+                        Screen.History -> Screen.Home
+                        is Screen.Replay -> Screen.History
+                        Screen.Home -> Screen.Home
+                    }
                 }
 
-                if (playing) {
-                    GameScreen(
+                when (val s = screen) {
+                    Screen.Game -> GameScreen(
                         game = game,
                         ads = ads,
                         onLeave = {
                             game.leaveGame()
-                            playing = false
+                            screen = Screen.Home
                         }
                     )
-                } else {
-                    StartScreen(
+
+                    Screen.History -> HistoryScreen(
+                        game = game,
+                        onBack = { screen = Screen.Home },
+                        onReplay = { screen = Screen.Replay(it) }
+                    )
+
+                    is Screen.Replay -> ReplayScreen(
+                        record = s.record,
+                        onBack = { screen = Screen.History }
+                    )
+
+                    Screen.Home -> StartScreen(
                         game = game,
                         onStart = {
                             game.startGame()
-                            playing = true
+                            screen = Screen.Game
                         },
                         onResume = {
-                            if (game.resumeGame()) playing = true
-                        }
+                            if (game.resumeGame()) screen = Screen.Game
+                        },
+                        onHistory = { screen = Screen.History }
                     )
                 }
             }
@@ -66,12 +95,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         MusicPlayer.onPause()
+        game.pauseClock()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
         MusicPlayer.onResume()
+        game.resumeClock()
     }
 
     override fun onDestroy() {

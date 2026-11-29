@@ -13,9 +13,11 @@ import com.ryujini.jinijanggi.ui.PieceStyle
 import com.ryujini.jinijanggi.ui.SoundFx
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -48,16 +50,18 @@ class GameController(context: Context) {
         private set
     var aiCharim by mutableStateOf(Charim.MA_SANG_SANG_MA)
         private set
-    var level by mutableStateOf(Level.ALL[6])
+    var level by mutableStateOf(Level.DEFAULT)
         private set
     var soundOn by mutableStateOf(true)
+        private set
+    var timeControl by mutableStateOf(TimeControl.DEFAULT)
         private set
 
     /* ---------- 보기 설정(테마·배경음악) ---------- */
 
-    var boardStyle by mutableStateOf(BoardStyle.PINE)
+    var boardStyle by mutableStateOf(BoardStyle.PRESSED_WOOD)
         private set
-    var pieceStyle by mutableStateOf(PieceStyle.CLASSIC)
+    var pieceStyle by mutableStateOf(PieceStyle.IVORY_3D)
         private set
     var bgm by mutableStateOf(MusicPlayer.Track.NONE)
         private set
@@ -79,6 +83,11 @@ class GameController(context: Context) {
 
     fun selectLevel(l: Level) {
         level = l
+        save()
+    }
+
+    fun selectTimeControl(tc: TimeControl) {
+        timeControl = tc
         save()
     }
 
@@ -134,11 +143,32 @@ class GameController(context: Context) {
     var checkSide by mutableStateOf<Side?>(null)
         private set
 
-    /** 진영별로 잡은 기물(잡힌 순서). 화면에서는 내 것/상대 것으로 나눠 보여 줍니다. */
+    /** 장군이 선언될 때마다 하나씩 늘어납니다. 화면이 배너·흔들림을 띄우는 신호. */
+    var checkSeq by mutableStateOf(0)
+        private set
+
+    /** 진영별로 잡은 기물(잡힌 순서). */
     var choCaptured by mutableStateOf<List<Kind>>(emptyList())
         private set
     var hanCaptured by mutableStateOf<List<Kind>>(emptyList())
         private set
+
+    /* ---------- 대국 시간 ---------- */
+
+    var choClock by mutableStateOf(PlayerClock.fresh(TimeControl.DEFAULT))
+        private set
+    var hanClock by mutableStateOf(PlayerClock.fresh(TimeControl.DEFAULT))
+        private set
+
+    private var clockJob: Job? = null
+    private var lastTickSecond = mapOf(Side.CHO to -1, Side.HAN to -1)
+
+    /* ---------- 대국이력 ---------- */
+
+    var records by mutableStateOf<List<GameRecord>>(emptyList())
+        private set
+
+    fun clockOf(side: Side): PlayerClock = if (side == Side.CHO) choClock else hanClock
 
     /** 내가 잡은 상대 기물 (내 진영이 아닌 쪽 기물). */
     val myCaptured: List<Kind>
@@ -167,13 +197,17 @@ class GameController(context: Context) {
     private val engineLock = Mutex()
     private var engineAttempted = false
     private var generation = 0
-    /** 힌트를 찾는 도중에 버튼을 다시 눌러 끄면, 늦게 도착한 결과를 버리기 위한 표. */
     private var hintToken = 0
+    private var recordedGeneration = -1
 
     init {
         load()
         board = Board.initial(myCharim, aiCharim)
         hasSaved = GameStore.decode(prefs.getString(KEY_SAVED, null)) != null
+        records = HistoryStore.decode(prefs.getString(KEY_HISTORY, null))
+        val tc = timeControl
+        choClock = PlayerClock.fresh(tc)
+        hanClock = PlayerClock.fresh(tc)
     }
 
     val canPass: Boolean
@@ -187,10 +221,14 @@ class GameController(context: Context) {
 
     val hintShowing: Boolean get() = hint != null
 
+    /** 지금 두어야 하는 쪽의 남은 시간(무제한이면 null). */
+    val activeClock: PlayerClock? get() = if (timeControl.unlimited) null else clockOf(turn)
+
     /* ---------- 새 대국 ---------- */
 
     fun startGame() {
         generation++
+        recordedGeneration = generation
         history.clear()
         moves.clear()
         board = Board.initial(myCharim, aiCharim)
@@ -205,12 +243,15 @@ class GameController(context: Context) {
         thinking = false
         inGame = true
         checkSide = null
+        checkSeq = 0
         choCaptured = emptyList()
         hanCaptured = emptyList()
         anim = null
-        // 지난 대국의 저장은 지웁니다(새 판이 시작됐으므로).
+        choClock = PlayerClock.fresh(timeControl)
+        hanClock = PlayerClock.fresh(timeControl)
+        lastTickSecond = mapOf(Side.CHO to -1, Side.HAN to -1)
         clearSaved()
-        // 엔진은 미리 띄워 둡니다(첫 수가 늦지 않게).
+        startClock()
         scope.launch { getEngine() }
         if (mySide == Side.HAN) aiTurn()
     }
@@ -223,6 +264,7 @@ class GameController(context: Context) {
         selected = null
         legalTargets = emptyList()
         anim = null
+        stopClock()
         // 저장된 대국은 지우지 않습니다. 홈에서 '이어하기'로 돌아올 수 있습니다.
     }
 
@@ -230,10 +272,12 @@ class GameController(context: Context) {
     fun resumeGame(): Boolean {
         val g = GameStore.decode(prefs.getString(KEY_SAVED, null)) ?: return false
         generation++
+        recordedGeneration = generation
         mySide = g.mySide
         myCharim = g.myCharim
         aiCharim = g.aiCharim
         level = Level.byGrade(g.levelGrade)
+        timeControl = TimeControl.byId(g.timeControlId)
         board = g.board
         turn = g.turn
         lastMove = g.lastMove
@@ -251,10 +295,15 @@ class GameController(context: Context) {
         notice = ""
         thinking = false
         checkSide = null
+        checkSeq = 0
         anim = null
         inGame = true
+        choClock = g.choClock ?: PlayerClock.fresh(timeControl)
+        hanClock = g.hanClock ?: PlayerClock.fresh(timeControl)
+        lastTickSecond = mapOf(Side.CHO to -1, Side.HAN to -1)
         save()
-        updateCheck()
+        startClock()
+        updateCheck(silent = true)
         scope.launch { getEngine() }
         if (turn != mySide) aiTurn()
         return true
@@ -303,6 +352,7 @@ class GameController(context: Context) {
     fun undo() {
         if (!canUndo) return
         generation++
+        recordedGeneration = generation
         val h = ArrayList(history)
         var restored: StoredSnapshot? = null
         while (h.isNotEmpty()) {
@@ -330,7 +380,11 @@ class GameController(context: Context) {
         // 되돌린 자리 이후의 수를 기록에서도 지웁니다(무르기 여러 번 해도 어긋나지 않게).
         while (moves.size > history.size) moves.removeAt(moves.size - 1)
         notice = "무르기 했습니다"
-        updateCheck()
+        if (!inGame) {
+            inGame = true
+            startClock()
+        }
+        updateCheck(silent = true)
         persistGame()
     }
 
@@ -338,14 +392,14 @@ class GameController(context: Context) {
         if (!inGame || status.over) return
         generation++
         thinking = false
-        status = GameStatus(
-            EndKind.RESIGN,
-            mySide.other,
-            "${mySide.other.korean} 승",
-            "${mySide.korean} 기권"
+        endGame(
+            GameStatus(
+                EndKind.RESIGN,
+                mySide.other,
+                "${mySide.other.korean} 승",
+                "${mySide.korean} 기권"
+            )
         )
-        updateCheck()
-        clearSaved()
     }
 
     /** 힌트 버튼: 켜져 있으면 끄고, 꺼져 있으면 찾습니다. */
@@ -406,6 +460,7 @@ class GameController(context: Context) {
         hint = null
         notice = ""
         turn = side.other
+        resetByoyomi(side)
         // 알이 미끄러져 도착한 뒤에 소리가 나도록 살짝 늦춥니다.
         animSeq += 1
         anim = ActiveAnimation(animSeq, m, mover ?: Piece(side, Kind.CHARIOT), victim)
@@ -417,8 +472,7 @@ class GameController(context: Context) {
             haptic?.invoke()
         }
         updateCheck()
-        val over = finishIfOver()
-        if (over) {
+        if (finishIfOver()) {
             clearSaved()
         } else {
             persistGame()
@@ -439,20 +493,20 @@ class GameController(context: Context) {
         legalTargets = emptyList()
         hint = null
         turn = side.other
+        resetByoyomi(side)
         SoundFx.pick(soundOn)
         haptic?.invoke()
         updateCheck()
         if (passStreak >= 2) {
             scoreResult()
-            clearSaved()
             return
         }
         notice = "${side.korean} 한수쉼"
-        if (!finishIfOver()) {
+        if (finishIfOver()) {
+            clearSaved()
+        } else {
             persistGame()
             aiTurn()
-        } else {
-            clearSaved()
         }
     }
 
@@ -461,36 +515,168 @@ class GameController(context: Context) {
         val han = Rules.score(board, Side.HAN)
         val diff = han - cho
         val detail = "초 %.1f점 · 한 %.1f점 (한 덤 1.5 포함)".format(cho, han)
-        status = when {
+        val st = when {
             diff > 0.0 -> GameStatus(EndKind.SCORE, Side.HAN, "한 승", detail)
             diff < 0.0 -> GameStatus(EndKind.SCORE, Side.CHO, "초 승", detail)
             else -> GameStatus(EndKind.SCORE, null, "무승부", detail)
         }
-        thinking = false
+        endGame(st)
     }
 
     private fun finishIfOver(): Boolean {
         if (Rules.isBikjang(board)) {
-            status = GameStatus(EndKind.BIKJANG, null, "빅장 무승부", "두 궁이 마주 보고 있어 무승부입니다.")
-            thinking = false
+            endGame(GameStatus(EndKind.BIKJANG, null, "빅장 무승부", "두 궁이 마주 보고 있어 무승부입니다."))
             return true
         }
         val inCheck = Rules.inCheck(board, turn)
         if (inCheck && !Rules.hasLegalMove(board, turn)) {
-            status = GameStatus(
-                EndKind.CHECKMATE,
-                turn.other,
-                "${turn.other.korean} 승",
-                "외통수입니다."
+            endGame(
+                GameStatus(
+                    EndKind.CHECKMATE,
+                    turn.other,
+                    "${turn.other.korean} 승",
+                    "외통수입니다."
+                )
             )
-            thinking = false
             return true
         }
         return false
     }
 
-    private fun updateCheck() {
-        checkSide = if (status.over) null else if (Rules.inCheck(board, turn)) turn else null
+    private fun updateCheck(silent: Boolean = false) {
+        val checking = !status.over && Rules.inCheck(board, turn)
+        val previous = checkSide
+        checkSide = if (checking) turn else null
+        if (checking && previous == null) {
+            checkSeq += 1
+            if (!silent) SoundFx.check(soundOn)
+        }
+    }
+
+    /* ---------- 대국 종료 ---------- */
+
+    /** 대국을 끝내고 결과를 한 곳에서 처리합니다(기록 저장·시계 정지·저장 삭제). */
+    private fun endGame(st: GameStatus) {
+        if (status.over) return
+        status = st
+        thinking = false
+        checkSide = null
+        stopClock()
+        clearSaved()
+        if (recordedGeneration == generation) {
+            recordGame(st)
+            recordedGeneration = -1
+        }
+    }
+
+    private fun recordGame(st: GameStatus) {
+        val now = System.currentTimeMillis()
+        val rec = GameRecord(
+            id = now,
+            timeMs = now,
+            mySide = mySide,
+            levelLabel = level.label,
+            outcome = st.outcome(mySide),
+            title = st.title,
+            myCharim = myCharim,
+            aiCharim = aiCharim,
+            moves = moves.toList()
+        )
+        records = HistoryStore.prepend(rec, records)
+        prefs.edit().putString(KEY_HISTORY, HistoryStore.encode(records)).apply()
+    }
+
+    /* ---------- 시계 ---------- */
+
+    private fun startClock() {
+        stopClock()
+        if (timeControl.unlimited) return
+        clockJob = scope.launch {
+            var last = System.currentTimeMillis()
+            while (isActive) {
+                delay(CLOCK_TICK_MS)
+                val now = System.currentTimeMillis()
+                val dt = (now - last).coerceIn(0L, 1_000L)
+                last = now
+                if (!inGame || status.over) break
+                advanceClock(dt)
+            }
+        }
+    }
+
+    private fun stopClock() {
+        clockJob?.cancel()
+        clockJob = null
+    }
+
+    /** 앱이 뒤로 갈 때 시계를 멈추고, 돌아오면 이어 갑니다. */
+    fun pauseClock() = stopClock()
+
+    fun resumeClock() {
+        if (inGame && !status.over) startClock()
+    }
+
+    private fun advanceClock(dt: Long) {
+        if (timeControl.unlimited) return
+        val side = turn
+        val c = clockOf(side)
+        var main = c.mainMs
+        var inByo = c.inByoyomi
+        var byoMs = c.byoyomiMs
+        var byoLeft = c.byoyomiLeft
+
+        if (!inByo) {
+            main -= dt
+            if (main <= 0L) {
+                inByo = true
+                byoMs = (timeControl.byoyomiMs + main).coerceIn(1L, timeControl.byoyomiMs)
+                main = 0L
+            }
+        } else {
+            byoMs -= dt
+            if (byoMs <= 0L) {
+                byoLeft -= 1
+                if (byoLeft <= 0) {
+                    setClock(side, PlayerClock(0L, 0, 0L, true))
+                    onTimeOut(side)
+                    return
+                }
+                byoMs = timeControl.byoyomiMs
+                lastTickSecond = lastTickSecond + (side to -1)
+            }
+        }
+        setClock(side, PlayerClock(main, byoLeft, byoMs, inByo))
+
+        if (inByo) {
+            val sec = ((byoMs + 999) / 1000).toInt()
+            if (sec in 1..10 && lastTickSecond[side] != sec) {
+                lastTickSecond = lastTickSecond + (side to sec)
+                SoundFx.tick(soundOn)
+            }
+        }
+    }
+
+    private fun setClock(side: Side, c: PlayerClock) {
+        if (side == Side.CHO) choClock = c else hanClock = c
+    }
+
+    /** 한 수를 두면 그 진영의 초읽기가 새로 채워집니다. */
+    private fun resetByoyomi(side: Side) {
+        val c = clockOf(side)
+        if (!c.inByoyomi) return
+        setClock(side, c.copy(byoyomiMs = timeControl.byoyomiMs))
+        lastTickSecond = lastTickSecond + (side to -1)
+    }
+
+    private fun onTimeOut(side: Side) {
+        endGame(
+            GameStatus(
+                EndKind.TIMEOUT,
+                side.other,
+                "${side.other.korean} 승 (시간패)",
+                "${side.korean} 진영이 초읽기를 다 써서 시간패했습니다."
+            )
+        )
     }
 
     /* ---------- AI ---------- */
@@ -578,11 +764,20 @@ class GameController(context: Context) {
         return "$name $from→$to"
     }
 
+    /** 복기 화면에서 쓰는 한 수 설명(그 수를 두기 전 판 기준). */
+    fun describeAt(record: GameRecord, index: Int): String {
+        if (index < 0 || index >= record.moves.size) return ""
+        val frames = HistoryStore.frames(record)
+        val frame = frames.getOrNull(index) ?: return ""
+        return describe(record.moves[index], frame.board)
+    }
+
     fun close() {
         generation++
         engine?.close()
         engine = null
         inGame = false
+        stopClock()
         scope.cancel()
     }
 
@@ -605,7 +800,10 @@ class GameController(context: Context) {
             passStreak = passStreak,
             choCaptured = choCaptured,
             hanCaptured = hanCaptured,
-            moves = moves
+            moves = moves,
+            timeControlId = timeControl.id,
+            choClock = choClock,
+            hanClock = hanClock
         )
         prefs.edit().putString(KEY_SAVED, text).apply()
         hasSaved = true
@@ -623,6 +821,7 @@ class GameController(context: Context) {
             .putString("aiCharim", aiCharim.name)
             .putString("level", level.grade)
             .putBoolean("sound", soundOn)
+            .putString("timeControl", timeControl.id)
             .putString("boardStyle", boardStyle.name)
             .putString("pieceStyle", pieceStyle.name)
             .putString("bgm", bgm.name)
@@ -636,17 +835,22 @@ class GameController(context: Context) {
             .getOrDefault(Charim.MA_SANG_SANG_MA)
         aiCharim = runCatching { Charim.valueOf(prefs.getString("aiCharim", Charim.MA_SANG_SANG_MA.name)!!) }
             .getOrDefault(Charim.MA_SANG_SANG_MA)
-        level = Level.byGrade(prefs.getString("level", Level.ALL[6].grade)!!)
+        level = Level.byGrade(prefs.getString("level", Level.DEFAULT.grade)!!)
         soundOn = prefs.getBoolean("sound", true)
-        boardStyle = runCatching { BoardStyle.valueOf(prefs.getString("boardStyle", BoardStyle.PINE.name)!!) }
-            .getOrDefault(BoardStyle.PINE)
-        pieceStyle = runCatching { PieceStyle.valueOf(prefs.getString("pieceStyle", PieceStyle.CLASSIC.name)!!) }
-            .getOrDefault(PieceStyle.CLASSIC)
+        timeControl = TimeControl.byId(prefs.getString("timeControl", TimeControl.DEFAULT.id))
+        boardStyle = runCatching {
+            BoardStyle.valueOf(prefs.getString("boardStyle", BoardStyle.PRESSED_WOOD.name)!!)
+        }.getOrDefault(BoardStyle.PRESSED_WOOD)
+        pieceStyle = runCatching {
+            PieceStyle.valueOf(prefs.getString("pieceStyle", PieceStyle.IVORY_3D.name)!!)
+        }.getOrDefault(PieceStyle.IVORY_3D)
         bgm = MusicPlayer.Track.byName(prefs.getString("bgm", MusicPlayer.Track.NONE.name))
     }
 
     companion object {
         private const val KEY_SAVED = "savedGame"
+        private const val KEY_HISTORY = "gameHistory"
+        private const val CLOCK_TICK_MS = 100L
 
         /** 알이 출발 칸에서 도착 칸으로 미끄러지는 시간(ms). */
         const val ANIM_MS = 200L
