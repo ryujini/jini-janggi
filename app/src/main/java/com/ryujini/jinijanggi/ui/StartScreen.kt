@@ -90,17 +90,17 @@ fun StartScreen(game: GameController, onStart: () -> Unit) {
 
             Section(title = "진영") {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SideChip(Side.CHO, "초", "선공", game.mySide == Side.CHO) { game.setMySide(Side.CHO) }
-                    SideChip(Side.HAN, "한", "후공 · 덤 1.5", game.mySide == Side.HAN) { game.setMySide(Side.HAN) }
+                    SideChip(Side.CHO, "초", "선공", game.mySide == Side.CHO) { game.selectSide(Side.CHO) }
+                    SideChip(Side.HAN, "한", "후공 · 덤 1.5", game.mySide == Side.HAN) { game.selectSide(Side.HAN) }
                 }
             }
 
             Section(title = "내 차림") {
-                CharimRow(game.myCharim) { game.setMyCharim(it) }
+                CharimRow(game.myCharim) { game.selectMyCharim(it) }
             }
 
             Section(title = "AI 차림") {
-                CharimRow(game.aiCharim) { game.setAiCharim(it) }
+                CharimRow(game.aiCharim) { game.selectAiCharim(it) }
             }
 
             Section(title = "AI 급수") {
@@ -109,7 +109,7 @@ fun StartScreen(game: GameController, onStart: () -> Unit) {
                     contentPadding = PaddingValues(start = 2.dp, end = 2.dp)
                 ) {
                     items(Level.ALL) { level ->
-                        LevelChip(level, game.level == level) { game.setLevel(level) }
+                        LevelChip(level, game.level == level) { game.selectLevel(level) }
                     }
                 }
                 Spacer(Modifier.height(10.dp))

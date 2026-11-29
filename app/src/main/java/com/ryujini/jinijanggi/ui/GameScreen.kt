@@ -378,7 +378,7 @@ fun InfoDialog(onClose: () -> Unit, game: GameController? = null) {
                 )
                 if (game != null) {
                     Spacer(Modifier.height(12.dp))
-                    TextButton(onClick = { game.setSound(!game.soundOn) }) {
+                    TextButton(onClick = { game.setSoundEnabled(!game.soundOn) }) {
                         Text(
                             if (game.soundOn) "효과음 끄기" else "효과음 켜기",
                             color = Ink.gold,

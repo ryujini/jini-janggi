@@ -39,8 +39,9 @@ AI 는 앱 안에서 직접 도는 [Fairy-Stockfish](https://github.com/fairy-st
 한 판이 끝난 뒤 결과 창에서 **새 대국**을 누를 때 전면 광고(Google AdMob)가 한 번 나옵니다.
 광고가 아직 안 실렸거나 오프라인이면 그냥 넘어가고 게임은 막히지 않습니다.
 
-지금 들어 있는 ID 는 구글 공식 **테스트 ID** 입니다(수익 없음).
-실제 광고를 받으려면 `app/src/main/res/values/strings.xml` 의 두 값을 AdMob 콘솔에서 만든 값으로 바꾸면 됩니다.
+지금 들어 있는 ID 는 AdMob 콘솔에서 발급받은 실제 ID 입니다.
+(`지니장기` 앱 / `지니장기_대국종료_전면` 전면 광고 단위)
+바꾸려면 `app/src/main/res/values/strings.xml` 의 두 값만 고치면 됩니다.
 
 ```xml
 <string name="admob_app_id" translatable="false">ca-app-pub-....~....</string>

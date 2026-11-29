@@ -41,27 +41,27 @@ class GameController(context: Context) {
     var soundOn by mutableStateOf(true)
         private set
 
-    fun setMySide(side: Side) {
+    fun selectSide(side: Side) {
         mySide = side
         save()
     }
 
-    fun setMyCharim(c: Charim) {
+    fun selectMyCharim(c: Charim) {
         myCharim = c
         save()
     }
 
-    fun setAiCharim(c: Charim) {
+    fun selectAiCharim(c: Charim) {
         aiCharim = c
         save()
     }
 
-    fun setLevel(l: Level) {
+    fun selectLevel(l: Level) {
         level = l
         save()
     }
 
-    fun setSound(on: Boolean) {
+    fun setSoundEnabled(on: Boolean) {
         soundOn = on
         save()
     }
