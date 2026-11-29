@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "1.0.0"
+  APP_VERSION: "1.0.2"
   NDK_VERSION: "26.1.10909125"
 
 jobs:
@@ -41,6 +41,27 @@ jobs:
           yes | sdkmanager --install "ndk;${NDK_VERSION}" > /tmp/sdkmanager.log 2>&1 || (tail -50 /tmp/sdkmanager.log; exit 1)
           ls "$ANDROID_HOME/ndk"
 
+      # 고정 release 서명 키(저장소 secret)를 파일로 풀어 둡니다.
+      # 이 키로 서명해야 다음 버전을 덮어 설치할 수 있습니다.
+      - name: Decode release signing key
+        run: |
+          set -e
+          if [ -z "${SIGNING_KEYSTORE_B64}" ]; then
+            echo "::error::SIGNING_KEYSTORE_B64 secret 이 없습니다. 고정 키 없이 배포하면 업데이트 설치가 깨집니다."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/signing"
+          printf '%s' "${SIGNING_KEYSTORE_B64}" | base64 -d > "$RUNNER_TEMP/signing/release.jks"
+          ls -l "$RUNNER_TEMP/signing/release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/signing/release.jks" \
+            -storepass "${SIGNING_STORE_PASS}" -alias "${SIGNING_KEY_ALIAS}" | tail -3
+          echo "SIGNING_KEY_FILE=$RUNNER_TEMP/signing/release.jks" >> "$GITHUB_ENV"
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          SIGNING_STORE_PASS: ${{ secrets.SIGNING_STORE_PASS }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASS: ${{ secrets.SIGNING_KEY_PASS }}
+
       # Fairy-Stockfish 를 크로스 컴파일해서 앱 안에 실행 파일로 넣습니다.
       - name: Build Fairy-Stockfish (arm64-v8a, x86_64)
         run: |
@@ -67,6 +88,10 @@ jobs:
           done
 
       - name: Build release APK
+        env:
+          SIGNING_STORE_PASS: ${{ secrets.SIGNING_STORE_PASS }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASS: ${{ secrets.SIGNING_KEY_PASS }}
         run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Collect APK
@@ -75,16 +100,29 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "out/jini-janggi-v${APP_VERSION}.apk"
           ls -l out
 
-      - name: Verify APK (engine, permissions, version)
+      - name: Verify APK (engine, signature, version)
         run: |
           set -e
           BT="${ANDROID_HOME}/build-tools/34.0.0"
           APK="out/jini-janggi-v${APP_VERSION}.apk"
           unzip -l "$APK" | grep -E "lib/(arm64-v8a|x86_64)/libjanggi.so"
-          "$BT/apksigner" verify --print-certs "$APK" | head -5
+          echo "--- signature ---"
+          "$BT/apksigner" verify --print-certs "$APK" | tee /tmp/certs.txt
+          if grep -qi "CN=Android Debug" /tmp/certs.txt; then
+            echo "::error::APK 가 debug 키로 서명되었습니다. 고정 release 키 서명이 필요합니다."
+            exit 1
+          fi
+          echo "--- badging ---"
           "$BT/aapt2" dump badging "$APK" | grep -E "^package|application-label|uses-permission" || true
-          "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$APK" | grep -A2 "com.google.android.gms.ads.APPLICATION_ID" || true
+          VERSION_CODE=$("$BT/aapt2" dump badging "$APK" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)
+          VERSION_NAME=$("$BT/aapt2" dump badging "$APK" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)
+          echo "versionCode=$VERSION_CODE versionName=$VERSION_NAME"
+          if [ "$VERSION_NAME" != "${APP_VERSION}" ]; then
+            echo "::error::versionName=$VERSION_NAME 이 APP_VERSION=${APP_VERSION} 과 다릅니다."
+            exit 1
+          fi
           sha256sum "$APK"
+          echo "SIGNING_CERT_SHA256=$(grep -m1 'SHA-256 digest' /tmp/certs.txt | sed 's/.*: //')" >> "$GITHUB_ENV"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -98,30 +136,29 @@ jobs:
           tag_name: v${{ env.APP_VERSION }}
           name: 지니장기 v${{ env.APP_VERSION }}
           body: |
-            안드로이드 네이티브 한국 장기 — **지니장기**
+            안드로이드 네이티브 한국 장기 — **지니장기 v1.0.2**
 
             엔진은 앱 안에서 직접 도는 [Fairy-Stockfish](https://github.com/fairy-stockfish/Fairy-Stockfish) (GPL v3, janggi 변형)입니다.
 
-            **새 대국 설정**
-            - 진영: 초(楚, 선공) / 한(漢, 후공)
-            - 차림: 마상마상(왼마상) · 상마상마(왼상마) · 마상상마(안상) · 상마마상(바깥상) — 내 차림과 AI 차림을 따로
-            - 급수: 18급(입문)부터 1급 · 초단 · 2단 · 3단까지 14단계
+            **이번 업데이트 13가지**
+            - **고정 서명 키** — v1.0.2부터 같은 release 키로 서명합니다. 앞으로 버전을 덮어 설치할 수 있습니다.
+            - **승리·패배 연출** — 승리하면 꽃가루·승리 배너·팡파르(`win`), 패배하면 어두운 비네팅과 아쉬운 선율(`lose`).
+            - **`대국 시작` 하단 고정** — 위쪽 설정만 스크롤되고 시작 버튼은 화면 맨 아래에 고정(작은 화면·큰 글꼴에서도 잘리지 않음).
+            - **묵직한 나무 착수음** — 140~280Hz 원목 공명이 살아 있는 `piece_1~4` 새 소리(네 가지를 번갈아 재생).
+            - **한국 전통 배경음악** — 가야금·대금·장구로 연주하는 5음계 3곡(아리랑 변주 / 도라지타령 / 궁중 평조).
+            - **장군! 연출** — 「將軍! (장군!)」 배너 + 보드 흔들림 + 금빛·적빛 섬광 + 징·북 소리.
+            - **AI 급수 21단계** — 18급부터 1급, 초단·2단·3단까지 콤보 드롭다운으로 선택.
+            - **차림 카드에 실제 장기알** — 車·馬·象 팔각 알을 배치 그대로 그려 한눈에 구분.
+            - **장기판·장기알 가독성** — 밝은 원목 판, 흰 상아색 알 + 두꺼운 회색 테두리, 초는 진파랑·한은 진빨강. 선택한 알은 파란 발광, 갈 수 있는 칸은 붉은 `[ ]` 브래킷, 직전 수는 황금빛.
+            - **대국 시간** — 기본 3분 + 초읽기 30초 3회(5분·10분·무제한 선택). 양쪽 남은 시간과 초읽기 횟수 표시, 10초 이하 초침 소리, 3회 소진 시 시간패.
+            - **글래스모피즘 홈** — 다크 우드·에메랄드 번짐 위 반투명 유리 카드.
+            - **대국이력·복기** — 끝난 대국의 날짜·진영·급수·결과·수순을 자동 저장하고, 처음/이전/다음/끝으로 한 수씩 복기.
+            - **앱 아이콘** — 초(楚) 진영 진한 청록 `車` 팔각 장기알.
 
-            **전통 장기판·장기알**
-            - 원목 느낌 그라데이션과 나뭇결, 9×10 교차점, 굵은 테두리, 위아래 궁성 사선, 화점
-            - 팔각 나무 장기알, 기물 크기 3단계(궁 > 차·포·마·상 > 사·졸·병), 초(청록)·한(적) 한자 음각
+            **설치**: APK를 내려받아 '출처를 알 수 없는 앱 설치'를 허용한 뒤 설치하세요.
+            v1.0.1 이하가 설치되어 있다면 서명 키가 달라 덮어 설치되지 않습니다. 기존 앱을 지우고 설치해 주세요.
+            (v1.0.2부터는 고정 키로 서명하므로 다음 버전은 그대로 덮어 설치됩니다.)
 
-            **규칙·대국**
-            - 포 넘기·포 잡기 제한, 마 발목, 상 길목, 궁성 사선, 졸·병 행마
-            - 한수쉼, 빅장 무승부, 점수(차13·포7·마5·상3·사3·졸병2 + 한 덤 1.5), 외통수
-            - 무르기 · 한수쉼 · 힌트 · 기권, 점수/턴 표시, 효과음·진동, 직전 수·합법수·장군 표시
-
-            **광고**: 한 판이 끝나고 '새 대국'을 누를 때 전면 광고가 한 번 나옵니다.
-            지금은 구글 공식 **테스트 광고 ID** 라 수익은 발생하지 않습니다.
-            `app/src/main/res/values/strings.xml` 의 `admob_app_id` · `admob_interstitial_id` 를
-            AdMob 콘솔에서 만든 ID 로 바꾸면 바로 실제 광고가 나갑니다.
-
-            **설치**: APK 를 내려받아 '출처를 알 수 없는 앱 설치'를 허용한 뒤 설치하세요.
-            (서명 키를 저장소 secret 에 넣지 않아 CI 가 만든 debug 키로 서명합니다. 다음 버전을 덮어 설치하려면 같은 키가 필요합니다.)
+            **서명 인증서 SHA-256**: ${{ env.SIGNING_CERT_SHA256 }}
           files: out/jini-janggi-v${{ env.APP_VERSION }}.apk
           fail_on_unmatched_files: true
