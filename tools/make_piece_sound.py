@@ -1,177 +1,150 @@
 #!/usr/bin/env python3
-"""실제 장기알 착수음(원음)을 뽑아 res/raw/piece_*.wav 로 만듭니다.
+"""돌이 나무 장기판에 부딪히는 착수음을 만들어 res/raw/stone_*.wav 로 저장합니다.
 
-원본 : attachments/2026-11-30/820-addab8deb41943e4a79708abda13e1cf.mp4
-       (사용자가 폰으로 직접 녹음한 실제 장기알 "탁!" 소리)
+소리의 모델
+-----------
+1) **딱** — 단단한 돌이 판에 닿는 순간(1ms 남짓)의 아주 짧고 센 잡음 과도.
+   1.4kHz 아래를 걸러 내고 8.5kHz 위를 부드럽게 깎아, 쇠가 아닌 '돌'의 단단함만 남깁니다.
+   그 위에 3.0·4.2·5.4kHz 의 아주 짧은(2~4ms) 고주파 울림을 겹칩니다.
+2) **통** — 그 충격이 나무 판을 울리는 몸통 공명.
+   198·352·620·980·1380·1860·2450·3200Hz 를 지수 감쇠하는 공명 모드로 겹쳐
+   10~35ms 동안 '통' 하고 울립니다(중심은 1.4kHz 부근 — 나무 판을 때린 소리).
+3) **무게** — 112Hz 의 아주 짧은 저음(돌이 판을 누르는 느낌).
 
-원본 확인(1ms RMS):
-  0.04~0.21s, 0.24~0.45s : 사람 목소라
-  0.45~0.60s             : 거의 무음
-  0.6045~0.609s          : 장기알이 판에 닿는 순간(피크 0.217)
-  0.61~0.62s             : 나무 알의 짧은 잔향, 이후 잡음 바닥
-  0.68s                  : 다른 소리(작은 딸깍) — 쓰지 않음
-따라서 목소리는 완전히 버리고 **0.58~0.72초** 창의 "탁!" 만 씀니다.
+만드는 소리
+-----------
+  stone_1.wav ~ stone_4.wav : 같은 타격을 조금씩 다르게(높이·톤·길이 변주) 4종
+  stone_capture.wav         : 기물을 잡을 때 — 더 무겁고 단단하게(두 번 부딪히는 느낌)
+  stone_pick.wav            : 알을 집어 들 때 — 더 가볍고 짧게
 
-처리:
-  1) 창 안에서 어택 탐지 → 앞 무음 트림(3ms 프리롤만)
-  2) 어택이 잡음 바닥으로 처음 떨어지는 지점까지 자르고 뒤 무음 트림
-  3) 앞·뒤 페이드, 잡음 게이트, DC 제거 — 피크는 건드리지 않음
-  4) 피크 정규화 -1 dBFS
-  5) 원음의 주 공명(≈2kHz)을 원음 자신을 여진(excitation)으로 한
-     아주 짧은 공명 여운으로만 살짝 이어 줌 (새 소리를 합성하지 않음)
-  6) 단조롭지 않게 미세 피치/톤 변주 4종(piece_1~4)
-     + 기물을 잡을 때 쓰는 조금 더 묵직한 1종(piece_capture)
+기존의 나무 장기알 소리(piece_1~4, piece_capture, piece_pick)는 예전에 실제 녹음에서
+뽑아 둔 그대로 두고 손대지 않습니다. 앱 설정에서 '돌 소리'와 '나무 소리' 중 골라 씁니다.
 
-출력: app/src/main/res/raw/piece_1.wav ... piece_4.wav, piece_capture.wav
+출력: app/src/main/res/raw/stone_*.wav
       (44.1kHz · 모노 · 16bit — SoundPool 이 그대로 읽습니다)
 """
 import os
-import subprocess
-import sys
 import wave
 
 import numpy as np
 
-try:
-    import imageio_ffmpeg
-except ImportError:  # pragma: no cover
-    sys.exit("imageio-ffmpeg 가 필요합니다: pip install imageio-ffmpeg")
-
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(os.path.dirname(os.path.dirname(ROOT)), "attachments", "2026-11-30",
-                   "820-addab8deb41943e4a79708abda13e1cf.mp4")
 OUT_DIR = os.path.join(ROOT, "app", "src", "main", "res", "raw")
-WORK = os.path.join(ROOT, "build", "audio-work")
 SR = 44100
-WINDOW = (0.58, 0.72)          # 초 — 목소리가 전혀 없는 순수 착수음 구간
-TARGET_PEAK_DB = -1.0
 
 
-def decode(src: str) -> np.ndarray:
-    """mp4 오디오를 44.1kHz 모노 float 로 풉니다."""
-    os.makedirs(WORK, exist_ok=True)
-    wav_path = os.path.join(WORK, "source.wav")
-    exe = imageio_ffmpeg.get_ffmpeg_exe()
-    subprocess.run(
-        [exe, "-y", "-i", src, "-vn", "-ac", "1", "-ar", str(SR), wav_path],
-        check=True, capture_output=True,
-    )
-    with wave.open(wav_path) as w:
-        data = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
-    return data.astype(np.float32) / 32768.0
+def _fft_filter(x: np.ndarray, fn) -> np.ndarray:
+    """짧은 신호를 FFT 로 걸러 냅니다(원형 겹침이 없도록 두 배 길이로 계산)."""
+    n = len(x)
+    big = 1 << int(np.ceil(np.log2(max(2, n * 2))))
+    spec = np.fft.rfft(x, big)
+    f = np.fft.rfftfreq(big, 1.0 / SR)
+    y = np.fft.irfft(spec * fn(f), big)[:n]
+    return y.astype(np.float32)
 
 
-def extract_click(x: np.ndarray) -> np.ndarray:
-    """0.58~0.72초 창에서 목소리 없이 '탁' 한 번만 남깁니다."""
-    a, b = int(WINDOW[0] * SR), int(WINDOW[1] * SR)
-    seg = x[a:b].copy()
-    peak = float(np.abs(seg).max())
-    if peak <= 0:
-        raise SystemExit("0.58~0.72초 구간에 소리가 없습니다")
-
-    # 1) 어택
-    onset = int(np.argmax(np.abs(seg) > peak * 0.06))
-    pre = int(0.003 * SR)                      # 3ms 프리롤
-    start = max(0, onset - pre)
-
-    # 2) 어택이 잡음 바닥으로 '처음' 떨어지는 지점 (뒤쪽 다른 소리는 버림)
-    pre_zone = seg[:max(1, onset - pre)]
-    noise = float(np.median(np.abs(pre_zone))) if pre_zone.size else 0.0
-    floor = max(peak * 10 ** (-34 / 20), noise * 1.8)
-    win = max(1, int(0.001 * SR))
-    env = np.convolve(np.abs(seg), np.ones(win) / win, mode="same")
-    tail_end = onset
-    for i in range(onset, len(seg)):
-        if env[i] < floor:
-            tail_end = i
-            break
-    end = min(len(seg), tail_end + int(0.007 * SR))   # 7ms 자연 감쇠
-
-    click = seg[start:end].copy()
-
-    # 3) 잡음 게이트·페이드 (피크는 건드리지 않음)
-    gate = max(peak * 10 ** (-60 / 20), noise * 1.2)
-    click[np.abs(click) < gate] = 0.0
-    fin = min(len(click), int(0.0006 * SR))
-    if fin > 0:
-        click[:fin] *= np.linspace(0.0, 1.0, fin, dtype=np.float32) ** 2
-    fout = min(len(click) // 4, int(0.006 * SR))
-    if fout > 0:
-        click[-fout:] *= np.linspace(1.0, 0.0, fout, dtype=np.float32) ** 1.5
-
-    click -= float(click.mean())               # DC 제거
-    return click.astype(np.float32)
+def lowpass(x: np.ndarray, cutoff: float, order: float = 2.0) -> np.ndarray:
+    return _fft_filter(x, lambda f: 1.0 / (1.0 + (f / cutoff) ** order))
 
 
-def resample_pitch(x: np.ndarray, factor: float) -> np.ndarray:
-    """피치 변주 — 재생 속도를 바꿔 같은 타격을 조금 높거나 낮게 만듭니다."""
-    if abs(factor - 1.0) < 1e-6:
-        return x.copy()
-    n = max(8, int(round(len(x) / factor)))
-    idx = np.arange(n, dtype=np.float64) * factor
-    return np.interp(idx, np.arange(len(x)), x).astype(np.float32)
+def highpass(x: np.ndarray, cutoff: float, order: float = 1.8) -> np.ndarray:
+    def fn(f):
+        r = (f / cutoff) ** order
+        return r / (1.0 + r)
+
+    return _fft_filter(x, fn)
 
 
-def shelf(x: np.ndarray, freq: float, gain_db: float, high: bool) -> np.ndarray:
-    """아주 완만한 하이/로우 셸프 — 톤만 살짝 바꿉니다."""
-    if abs(gain_db) < 1e-6:
-        return x
-    spec = np.fft.rfft(x)
-    f = np.fft.rfftfreq(len(x), 1.0 / SR)
-    lo, hi = freq / 1.6, freq * 1.6
-    t = np.clip((f - lo) / max(1e-9, hi - lo), 0.0, 1.0)
-    t = t * t * (3.0 - 2.0 * t)
-    g = 10 ** (gain_db / 20.0)
-    mult = 1.0 + (g - 1.0) * (t if high else (1.0 - t))
-    return np.fft.irfft(spec * mult, len(x)).astype(np.float32)
+def _mode(t: np.ndarray, freq: float, decay: float, amp: float, phase: float = 0.0) -> np.ndarray:
+    """지수 감쇠하는 공명 모드 하나."""
+    return amp * np.exp(-t / decay) * np.sin(2.0 * np.pi * freq * t + phase)
 
 
-def lowpass(x: np.ndarray, cutoff: float, order: float = 4.0) -> np.ndarray:
-    spec = np.fft.rfft(x)
-    f = np.fft.rfftfreq(len(x), 1.0 / SR)
-    return np.fft.irfft(spec / (1.0 + (f / cutoff) ** order), len(x)).astype(np.float32)
+def _stone_hit(
+    seconds: float,
+    pitch: float,
+    body_gain: float,
+    click_gain: float,
+    decay_scale: float,
+    brightness: float,
+    seed: int,
+) -> np.ndarray:
+    """돌이 나무에 한 번 부딪히는 소리(한 덩어리)."""
+    n = max(16, int(SR * seconds))
+    t = np.arange(n) / SR
+    rng = np.random.default_rng(seed)
+
+    # 1) 딱 — 닿는 순간의 과도. 아주 짧은 잡음에서 낮은 쪽과 지나치게 높은 쪽을 덜어 냅니다.
+    burst = rng.standard_normal(n).astype(np.float32) * np.exp(-t / 0.0009)
+    click = lowpass(highpass(burst, 1400.0 * brightness, 1.8), 8500.0 * brightness, 2.0)
+    click *= click_gain
+
+    # 돌의 단단함 — 몇 밀리초만 남는 고주파 울림.
+    stone_ring = np.zeros(n, dtype=np.float32)
+    for i, (f, a, d) in enumerate(
+        ((3000.0, 0.30, 0.0040), (4200.0, 0.22, 0.0030), (5400.0, 0.12, 0.0022))
+    ):
+        stone_ring += _mode(t, f * pitch * brightness, d, a * click_gain, i * 0.9)
+
+    # 2) 통 — 나무 판의 몸통 공명. 낮은 것이 오래 울리고, 1.4kHz 부근이 가장 세게 '탁' 합니다.
+    body = np.zeros(n, dtype=np.float32)
+    for f, a, d in (
+        (198.0, 0.10, 0.034),
+        (352.0, 0.09, 0.028),
+        (620.0, 0.12, 0.022),
+        (980.0, 0.20, 0.017),
+        (1380.0, 0.26, 0.014),
+        (1860.0, 0.24, 0.011),
+        (2450.0, 0.16, 0.009),
+        (3200.0, 0.08, 0.007),
+    ):
+        body += _mode(t, f * pitch, d * decay_scale, a * body_gain, 0.0)
+    body *= 1.0 - np.exp(-t / 0.00045)         # 어택을 아주 살짝 둥글게
+
+    # 3) 무게 — 판을 누르는 아주 짧은 저음.
+    weight = _mode(t, 112.0 * pitch, 0.012 * decay_scale, 0.07 * body_gain)
+
+    return (click + stone_ring + body + weight).astype(np.float32)
 
 
-def dominant_freq(x: np.ndarray, lo: float = 900.0, hi: float = 4500.0) -> float:
-    n = 8192
-    spec = np.abs(np.fft.rfft(x, n=n))
-    f = np.fft.rfftfreq(n, 1.0 / SR)
-    band = (f > lo) & (f < hi)
-    return float(f[band][int(np.argmax(spec[band]))])
-
-
-def resonator(x: np.ndarray, freq: float, decay: float, wet: float) -> np.ndarray:
-    """원음 타격을 여진으로 한 짧은 공명 여운.
-
-    원본 타격은 15ms 남짓으로 아주 짧아, 그대로 자르면 '딱' 하고 끊깁니다.
-    원음의 실제 공명 주파수를 같은 소리의 지수 감쇠로만 이어 주므로
-    음색은 원음 그대로이고 여운만 자연스럽게 남습니다.
-    """
-    t = np.arange(int(decay * 6 * SR)) / SR
-    h = np.exp(-t / decay) * np.sin(2 * np.pi * freq * t)
-    h = h / max(1e-9, float(np.abs(h).max()))
-    y = np.convolve(x, h.astype(np.float32))[: len(x) + len(h) // 2]
-    y = lowpass(y.astype(np.float32), 7000.0)
-    y = y / max(1e-9, float(np.abs(y).max()))
-    out = np.zeros(len(y), dtype=np.float32)
-    out[: len(x)] += x
-    out += wet * float(np.abs(x).max()) * y
-    return out
-
-
-def fade_out(x: np.ndarray, seconds: float) -> np.ndarray:
-    y = x.copy()
-    n = min(len(y), int(seconds * SR))
-    if n > 0:
-        y[-n:] *= (np.linspace(1.0, 0.0, n, dtype=np.float32) ** 2)
+def synth_stone(
+    pitch: float = 1.0,
+    decay_scale: float = 1.0,
+    body_gain: float = 1.0,
+    click_gain: float = 1.0,
+    brightness: float = 1.0,
+    seconds: float = 0.085,
+    seed: int = 1,
+    second_hit: float = 0.0,
+) -> np.ndarray:
+    """돌 소리 한 종. second_hit>0 이면 조금 뒤에 한 번 더 부딪힙니다(기물 잡기)."""
+    y = _stone_hit(seconds, pitch, body_gain, click_gain, decay_scale, brightness, seed)
+    if second_hit > 0.0:
+        gap = int(0.0105 * SR)
+        hit2 = _stone_hit(
+            seconds - gap / SR,
+            pitch * 1.07,
+            body_gain * 0.75,
+            click_gain * 0.85,
+            decay_scale * 0.9,
+            brightness,
+            seed + 7,
+        )
+        y[gap:gap + len(hit2)] += second_hit * hit2
+    # 아주 살짝 부드럽게 다듬고 뒤쪽을 조용히 닫습니다.
+    y = lowpass(y, 15000.0, 2.0)
+    y -= float(y.mean())
+    n = len(y)
+    fade = min(n, int(0.012 * SR))
+    y[-fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32) ** 2
     return y
 
 
-def normalize(x: np.ndarray) -> np.ndarray:
+def normalize(x: np.ndarray, peak_db: float) -> np.ndarray:
     peak = float(np.abs(x).max())
     if peak <= 0:
         return x
-    target = 10 ** (TARGET_PEAK_DB / 20.0)
+    target = 10 ** (peak_db / 20.0)
     return np.clip(x * (target / peak), -1.0, 1.0).astype(np.float32)
 
 
@@ -183,43 +156,66 @@ def save(x: np.ndarray, name: str) -> None:
         w.setsampwidth(2)
         w.setframerate(SR)
         w.writeframes(data.tobytes())
+
     peak = float(np.abs(x).max())
-    rms = float(np.sqrt((x ** 2).mean()))
+    rms = float(np.sqrt((x.astype(np.float64) ** 2).mean()))
     spec = np.abs(np.fft.rfft(x))
     freqs = np.fft.rfftfreq(len(x), 1.0 / SR)
     centroid = float((spec * freqs).sum() / max(1e-9, spec.sum()))
-    print(f"{name:18s} {len(x)/SR*1000:6.1f}ms  peak {20*np.log10(max(peak,1e-9)):5.1f}dBFS"
-          f"  rms {20*np.log10(max(rms,1e-9)):5.1f}dB  centroid {centroid:6.0f}Hz"
-          f"  {os.path.getsize(path)} bytes")
+    print(
+        f"{name:18s} {len(x) / SR * 1000:6.1f}ms  peak {20 * np.log10(max(peak, 1e-9)):5.1f}dBFS"
+        f"  rms {20 * np.log10(max(rms, 1e-9)):5.1f}dB  centroid {centroid:6.0f}Hz"
+        f"  {os.path.getsize(path)} bytes"
+    )
 
 
 def main() -> None:
-    if not os.path.isfile(SRC):
-        sys.exit(f"원본이 없습니다: {SRC}")
-    x = decode(SRC)
-    click = extract_click(x)
-    peak = float(np.abs(click).max())
-    freq = dominant_freq(click)
-    print(f"원음 창 {WINDOW[0]}~{WINDOW[1]}s → 순수 타격 {len(click)/SR*1000:.1f}ms, "
-          f"어택 피크 {20*np.log10(peak):.1f}dBFS, 주 공명 {freq:.0f}Hz")
-
+    os.makedirs(OUT_DIR, exist_ok=True)
+    # 네 가지 착수음 — 같은 판, 같은 돌이라도 매번 조금씩 다르게.
     variants = {
-        # 같은 타격을 조금씩 다른 높이·톤으로 — 반복돼도 같은 소리가 안 나게
-        "piece_1.wav": resonator(resample_pitch(click, 1.000), freq, 0.024, 0.20),
-        "piece_2.wav": resonator(shelf(resample_pitch(click, 1.045), 2600.0, -1.5, high=True),
-                                 freq * 1.045, 0.022, 0.18),
-        "piece_3.wav": resonator(shelf(resample_pitch(click, 0.962), 240.0, 1.8, high=False),
-                                 freq * 0.962, 0.028, 0.22),
-        "piece_4.wav": resonator(shelf(resample_pitch(click, 1.092), 3000.0, -2.5, high=True),
-                                 freq * 1.092, 0.018, 0.15),
-        # 기물 잡기 — 조금 낮고 묵직하게: 낮은 통울림을 아주 조금 더함
-        "piece_capture.wav": resonator(
-            resonator(shelf(resample_pitch(click, 0.866), 220.0, 3.0, high=False),
-                      0.866 * 300.0, 0.030, 0.22),
-            freq * 0.866, 0.026, 0.18),
+        "stone_1.wav": (synth_stone(pitch=1.000, seed=11), -1.0),
+        "stone_2.wav": (
+            synth_stone(pitch=1.035, decay_scale=0.94, brightness=1.04, seed=23),
+            -1.0,
+        ),
+        "stone_3.wav": (
+            synth_stone(pitch=0.965, decay_scale=1.12, body_gain=1.08, brightness=0.97, seed=37),
+            -1.0,
+        ),
+        "stone_4.wav": (
+            synth_stone(pitch=1.070, decay_scale=0.88, click_gain=1.08, brightness=1.05, seed=41),
+            -1.0,
+        ),
+        # 기물 잡기 — 더 무겁고 단단하게, 기물이 부딪히는 두 번째 소리를 조금 더함.
+        "stone_capture.wav": (
+            synth_stone(
+                pitch=0.905,
+                decay_scale=1.45,
+                body_gain=1.25,
+                click_gain=1.15,
+                brightness=0.95,
+                seconds=0.115,
+                seed=53,
+                second_hit=0.55,
+            ),
+            -0.8,
+        ),
+        # 알을 집어 들 때 — 더 가볍고 짧게.
+        "stone_pick.wav": (
+            synth_stone(
+                pitch=1.100,
+                decay_scale=0.52,
+                body_gain=0.50,
+                click_gain=0.85,
+                brightness=1.08,
+                seconds=0.055,
+                seed=67,
+            ),
+            -5.0,
+        ),
     }
-    for name, sig in variants.items():
-        save(normalize(fade_out(sig, 0.040)), name)
+    for name, (sig, peak_db) in variants.items():
+        save(normalize(sig, peak_db), name)
     print("done →", OUT_DIR)
 
 

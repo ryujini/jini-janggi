@@ -7,10 +7,27 @@ import android.media.SoundPool
 import com.ryujini.jinijanggi.R
 
 /**
+ * 착수음 종류. 설정에서 고를 수 있고, 고른 값은 저장됩니다.
+ *
+ * - [STONE] 돌이 나무 장기판에 부딪히는 맑고 단단한 소리(기본값)
+ * - [WOOD]  원목 장기알을 판에 놓는 부드러운 소리
+ */
+enum class PieceSound(val label: String, val note: String) {
+    STONE("돌 소리", "돌이 나무에 부딪히는 맑은 소리"),
+    WOOD("나무 소리", "원목 장기알을 놓는 소리");
+
+    companion object {
+        val DEFAULT: PieceSound = STONE
+
+        fun byName(name: String?): PieceSound = entries.firstOrNull { it.name == name } ?: DEFAULT
+    }
+}
+
+/**
  * 장기 소리.
  *
- * 미리 만들어 둔 나무 타격음(res/raw)을 SoundPool 로 짧게 재생합니다.
- * 착수음은 piece_1~4 네 가지를 번갈아 써서 같은 소리가 반복되지 않습니다.
+ * 미리 만들어 둔 타격음(res/raw)을 SoundPool 로 짧게 재생합니다.
+ * 착수음은 고른 종류(돌·나무)마다 네 가지를 번갈아 써서 같은 소리가 반복되지 않습니다.
  *
  * 폰이 **진동/무음 모드**이면 착수음·효과음 모두 울리지 않습니다.
  * (재생할 때마다 매번 확인하므로, 대국 도중 무음으로 바꿔도 바로 따라갑니다.)
@@ -19,13 +36,21 @@ object SoundFx {
 
     private var pool: SoundPool? = null
     private var audioManager: AudioManager? = null
-    private var pickId = 0
-    private var captureId = 0
     private var checkId = 0
     private var winId = 0
     private var loseId = 0
     private var tickId = 0
-    private var moveIds: IntArray = IntArray(0)
+
+    /** 나무 장기알 소리(piece_*). */
+    private var woodMoveIds: IntArray = IntArray(0)
+    private var woodPickId = 0
+    private var woodCaptureId = 0
+
+    /** 돌이 나무에 부딪히는 소리(stone_*). */
+    private var stoneMoveIds: IntArray = IntArray(0)
+    private var stonePickId = 0
+    private var stoneCaptureId = 0
+
     private var loaded = false
 
     fun init(context: Context) {
@@ -49,19 +74,33 @@ object SoundFx {
         }
         val p = pool ?: return
         p.setOnLoadCompleteListener { _, _, status -> if (status == 0) loaded = true }
-        moveIds = intArrayOf(
-            runCatching { p.load(app, R.raw.piece_1, 1) }.getOrDefault(0),
-            runCatching { p.load(app, R.raw.piece_2, 1) }.getOrDefault(0),
-            runCatching { p.load(app, R.raw.piece_3, 1) }.getOrDefault(0),
-            runCatching { p.load(app, R.raw.piece_4, 1) }.getOrDefault(0)
+
+        woodMoveIds = intArrayOf(
+            load(p, app, R.raw.piece_1),
+            load(p, app, R.raw.piece_2),
+            load(p, app, R.raw.piece_3),
+            load(p, app, R.raw.piece_4)
         )
-        pickId = runCatching { p.load(app, R.raw.piece_pick, 1) }.getOrDefault(0)
-        captureId = runCatching { p.load(app, R.raw.piece_capture, 1) }.getOrDefault(0)
-        checkId = runCatching { p.load(app, R.raw.check, 1) }.getOrDefault(0)
-        winId = runCatching { p.load(app, R.raw.win, 1) }.getOrDefault(0)
-        loseId = runCatching { p.load(app, R.raw.lose, 1) }.getOrDefault(0)
-        tickId = runCatching { p.load(app, R.raw.tick, 1) }.getOrDefault(0)
+        woodPickId = load(p, app, R.raw.piece_pick)
+        woodCaptureId = load(p, app, R.raw.piece_capture)
+
+        stoneMoveIds = intArrayOf(
+            load(p, app, R.raw.stone_1),
+            load(p, app, R.raw.stone_2),
+            load(p, app, R.raw.stone_3),
+            load(p, app, R.raw.stone_4)
+        )
+        stonePickId = load(p, app, R.raw.stone_pick)
+        stoneCaptureId = load(p, app, R.raw.stone_capture)
+
+        checkId = load(p, app, R.raw.check)
+        winId = load(p, app, R.raw.win)
+        loseId = load(p, app, R.raw.lose)
+        tickId = load(p, app, R.raw.tick)
     }
+
+    private fun load(p: SoundPool, app: Context, res: Int): Int =
+        runCatching { p.load(app, res, 1) }.getOrDefault(0)
 
     /** 폰이 무음(RINGER_MODE_SILENT) 또는 진동(RINGER_MODE_VIBRATE)인가. */
     fun muted(ctx: Context? = null): Boolean {
@@ -82,22 +121,41 @@ object SoundFx {
         }
     }
 
+    private fun moveIds(style: PieceSound): IntArray =
+        if (style == PieceSound.STONE) stoneMoveIds else woodMoveIds
+
+    private fun pickId(style: PieceSound): Int =
+        if (style == PieceSound.STONE) stonePickId else woodPickId
+
+    private fun captureId(style: PieceSound): Int =
+        if (style == PieceSound.STONE) stoneCaptureId else woodCaptureId
+
     /** 알을 집어 들 때의 가벼운 소리. */
-    fun pick(enabled: Boolean) {
+    fun pick(enabled: Boolean, style: PieceSound = PieceSound.DEFAULT) {
         if (!enabled) return
-        play(pickId, 0.55f)
+        play(pickId(style), 0.55f)
     }
 
-    /** 알을 판에 놓을 때의 묵직한 '탁!'. 잡는 수는 조금 더 단단하게. */
-    fun move(enabled: Boolean, capture: Boolean) {
+    /** 알을 판에 놓을 때의 '탁!'. 잡는 수는 조금 더 단단하게. */
+    fun move(enabled: Boolean, capture: Boolean, style: PieceSound = PieceSound.DEFAULT) {
         if (!enabled) return
         if (capture) {
-            play(captureId, 0.95f)
+            play(captureId(style), 0.95f)
         } else {
-            val pool = moveIds.filter { it != 0 }
-            if (pool.isEmpty()) return
-            play(pool.random(), 0.95f)
+            val ids = moveIds(style).filter { it != 0 }
+            if (ids.isEmpty()) return
+            play(ids.random(), 0.95f)
         }
+    }
+
+    /**
+     * 설정에서 소리를 골라 볼 때의 미리 듣기.
+     * 착수음 스위치와 상관없이 들려주되, 폰이 무음·진동이면 조용합니다.
+     */
+    fun preview(style: PieceSound) {
+        val ids = moveIds(style).filter { it != 0 }
+        if (ids.isEmpty()) return
+        play(ids.random(), 0.9f)
     }
 
     /** 장군! — 징과 북이 함께 울리는 소리. */

@@ -40,9 +40,11 @@ class MainActivity : ComponentActivity() {
         MusicPlayer.init(this, game.bgm)
         // 광고 SDK 초기화. 실패해도 게임은 그대로 돌아갑니다.
         runCatching { MobileAds.initialize(this) { } }
+        // 저장된 대국이 있으면 곧바로 대국창으로 이어 둡니다.
+        val resumed = game.resumeGame()
         setContent {
-            JiniJanggiTheme {
-                var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+            JiniJanggiTheme(game.theme) {
+                var screen by remember { mutableStateOf<Screen>(if (resumed) Screen.Game else Screen.Home) }
 
                 BackHandler(enabled = screen != Screen.Home) {
                     screen = when (val s = screen) {

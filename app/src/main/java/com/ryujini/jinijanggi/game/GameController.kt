@@ -7,8 +7,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.ryujini.jinijanggi.engine.FallbackAi
 import com.ryujini.jinijanggi.engine.UciEngine
+import com.ryujini.jinijanggi.ui.AppThemeMode
 import com.ryujini.jinijanggi.ui.BoardStyle
 import com.ryujini.jinijanggi.ui.MusicPlayer
+import com.ryujini.jinijanggi.ui.PieceSound
 import com.ryujini.jinijanggi.ui.PieceStyle
 import com.ryujini.jinijanggi.ui.SoundFx
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +25,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.random.Random
 
 /** 화면이 그릴 수 있게 넘겨주는 "지금 움직이는 알". */
 data class ActiveAnimation(
@@ -57,11 +60,17 @@ class GameController(context: Context) {
     var timeControl by mutableStateOf(TimeControl.DEFAULT)
         private set
 
-    /* ---------- 보기 설정(테마·배경음악) ---------- */
+    /* ---------- 보기 설정(테마·착수음·배경음악) ---------- */
 
+    /** 화면 테마 — 다크모드 · 일반모드 · 클래식모드. */
+    var theme by mutableStateOf(AppThemeMode.DEFAULT)
+        private set
     var boardStyle by mutableStateOf(BoardStyle.PRESSED_WOOD)
         private set
     var pieceStyle by mutableStateOf(PieceStyle.IVORY_3D)
+        private set
+    /** 착수음 — 돌 소리(기본) · 나무 소리. */
+    var pieceSound by mutableStateOf(PieceSound.STONE)
         private set
     var bgm by mutableStateOf(MusicPlayer.Track.NONE)
         private set
@@ -96,8 +105,18 @@ class GameController(context: Context) {
         save()
     }
 
+    fun selectTheme(t: AppThemeMode) {
+        theme = t
+        save()
+    }
+
     fun selectBoardStyle(s: BoardStyle) {
         boardStyle = s
+        save()
+    }
+
+    fun selectPieceSound(s: PieceSound) {
+        pieceSound = s
         save()
     }
 
@@ -348,7 +367,7 @@ class GameController(context: Context) {
             legalTargets = Rules.legalMoves(board, mySide).filter { it.fx == x && it.fy == y }
             hint = null
             notice = ""
-            SoundFx.pick(soundOn)
+            SoundFx.pick(soundOn, pieceSound)
         } else {
             selected = null
             legalTargets = emptyList()
@@ -487,15 +506,19 @@ class GameController(context: Context) {
         anim = ActiveAnimation(animSeq, m, mover ?: Piece(side, Kind.CHARIOT), victim)
         val sound = soundOn
         val hit = victim != null
+        val soundStyle = pieceSound
         scope.launch {
+            // 알이 미끄러져 도착한 뒤에 소리가 나도록 맞춥니다.
             delay(ANIM_MS)
-            SoundFx.move(sound, hit)
+            SoundFx.move(sound, hit, soundStyle)
             haptic?.invoke()
         }
-        updateCheck()
+        // 외통수로 끝나는 마지막 수에는 '장군!' 연출을 울리지 않습니다.
+        // 대국이 끝났는지 먼저 판단하고, 아직 이어지는 판에서만 장군을 알립니다.
         if (finishIfOver()) {
             clearSaved()
         } else {
+            updateCheck()
             persistGame()
             aiTurn()
         }
@@ -516,17 +539,18 @@ class GameController(context: Context) {
         turn = side.other
         repetition.record(board, turn, side)
         resetByoyomi(side)
-        SoundFx.pick(soundOn)
+        SoundFx.pick(soundOn, pieceSound)
         haptic?.invoke()
-        updateCheck()
+        notice = "${side.korean} 한수쉼"
+        // 양쪽이 잇달아 쉬면 점수로 승부를 냅니다. 끝난 판에서는 장군 연출을 울리지 않습니다.
         if (passStreak >= 2) {
             scoreResult()
             return
         }
-        notice = "${side.korean} 한수쉼"
         if (finishIfOver()) {
             clearSaved()
         } else {
+            updateCheck()
             persistGame()
             aiTurn()
         }
@@ -721,6 +745,8 @@ class GameController(context: Context) {
         val gen = generation
         val snapshot = board
         val side = turn
+        val plyNumber = moves.size
+        val started = System.currentTimeMillis()
         thinking = true
         notice = ""
         scope.launch {
@@ -749,12 +775,24 @@ class GameController(context: Context) {
             }
             if (gen != generation) return@launch
             var chosen = move
+            var candidateCount = if (move != null) 1 else 0
             if (chosen == null) {
+                val legal = withContext(Dispatchers.Default) { Rules.legalMoves(snapshot, side).size }
+                candidateCount = legal
                 chosen = withContext(Dispatchers.Default) {
                     FallbackAi.choose(snapshot, side, level, avoid = avoid)
                 }
             }
             if (gen != generation) return@launch
+
+            // 사람이 생각하는 것처럼 잠깐 뜸을 들입니다.
+            // 쉬운 자리는 짧게, 어려운 자리는 길게 — 엔진이 곧바로 답해도 바로 튀어나오지 않습니다.
+            val target = humanThinkMs(snapshot, side, plyNumber, candidateCount)
+            val elapsed = System.currentTimeMillis() - started
+            val wait = target - elapsed
+            if (wait > 0L) delay(wait)
+            if (gen != generation) return@launch
+
             thinking = false
             val mv = chosen
             if (mv == null) {
@@ -763,6 +801,38 @@ class GameController(context: Context) {
             }
             if (mv.isPass) doPass(side) else playMove(mv, side)
         }
+    }
+
+    /**
+     * AI 가 한 수를 두기까지 뜸을 들이는 시간(ms).
+     *
+     * - 쉬운 자리(포진 초반·둘 수가 하나뿐인 강제 수·바로 되잡는 수) : 550~750ms
+     * - 어려운 자리(장군을 당한 자리·기물이 많이 얽힌 중반·접전)                : 950~1500ms
+     * - 그 밖의 보통 자리                                                     : 700~1000ms
+     *
+     * 사용자의 알이 판에 닿는 시간([ANIM_MS])을 더해, 알이 멈춘 뒤에야 상대가 움직이게 합니다.
+     */
+    private fun humanThinkMs(board: Board, side: Side, ply: Int, candidateCount: Int): Long {
+        val inCheck = Rules.inCheck(board, side)
+        val diff = Rules.score(board, side) - Rules.score(board, side.other)
+        val pieces = board.pieces(side).size + board.pieces(side.other).size
+        val captures = runCatching {
+            Rules.legalMoves(board, side).count { board.at(it.tx, it.ty) != null }
+        }.getOrDefault(0)
+
+        val hard = inCheck ||
+            (ply >= 14 && diff in -6.0..6.0) ||
+            (ply >= 20 && captures >= 2) ||
+            (ply >= 24 && pieces >= 16)
+        val easy = !hard && (ply <= 8 || candidateCount == 1 || captures >= 1 && ply <= 12)
+
+        val think = when {
+            hard -> 950L + Random.nextLong(0L, 550L)   // 힘든 자리 — 길게 고민
+            easy -> 550L + Random.nextLong(0L, 200L)   // 쉬운 자리 — 가볍게
+            else -> 700L + Random.nextLong(0L, 300L)   // 보통
+        }
+        // 알이 도착하는 시간만큼은 더 기다려, 사람이 둔 뒤 알이 멈춘 다음에 상대가 두게 합니다.
+        return think + ANIM_MS + Random.nextLong(0L, 90L)
     }
 
     private suspend fun getEngine(): UciEngine? {
@@ -789,6 +859,39 @@ class GameController(context: Context) {
                 }
             }
         }
+    }
+
+    /* ---------- 시험용 자리 ---------- */
+
+    /**
+     * 시험에서 특정 판면을 바로 세울 때만 씁니다(앱 화면에서는 부르지 않습니다).
+     * 대국이 진행 중인 상태로 맞추고 장군 표시·카운터를 초기화합니다.
+     */
+    internal fun placeForTest(position: Board, toMove: Side, user: Side = Side.CHO) {
+        generation++
+        recordedGeneration = generation
+        mySide = user
+        turn = toMove
+        board = position
+        history.clear()
+        moves.clear()
+        selected = null
+        legalTargets = emptyList()
+        lastMove = null
+        hint = null
+        notice = ""
+        status = GameStatus.PLAYING
+        passStreak = 0
+        thinking = false
+        inGame = true
+        checkSide = null
+        checkSeq = 0
+        choCaptured = emptyList()
+        hanCaptured = emptyList()
+        anim = null
+        repetition.reset(position, toMove)
+        choClock = PlayerClock.fresh(timeControl)
+        hanClock = PlayerClock.fresh(timeControl)
     }
 
     /* ---------- 도우미 ---------- */
@@ -872,6 +975,8 @@ class GameController(context: Context) {
             .putString("timeControl", timeControl.id)
             .putString("boardStyle", boardStyle.name)
             .putString("pieceStyle", pieceStyle.name)
+            .putString("pieceSound", pieceSound.name)
+            .putString("theme", theme.name)
             .putString("bgm", bgm.name)
             .apply()
     }
@@ -892,6 +997,8 @@ class GameController(context: Context) {
         pieceStyle = runCatching {
             PieceStyle.valueOf(prefs.getString("pieceStyle", PieceStyle.IVORY_3D.name)!!)
         }.getOrDefault(PieceStyle.IVORY_3D)
+        pieceSound = PieceSound.byName(prefs.getString("pieceSound", PieceSound.STONE.name))
+        theme = AppThemeMode.byName(prefs.getString("theme", AppThemeMode.DEFAULT.name))
         bgm = MusicPlayer.Track.byName(prefs.getString("bgm", MusicPlayer.Track.NONE.name))
     }
 
@@ -904,6 +1011,6 @@ class GameController(context: Context) {
         private const val CLOCK_TICK_MS = 100L
 
         /** 알이 출발 칸에서 도착 칸으로 미끄러지는 시간(ms). */
-        const val ANIM_MS = 170L
+        const val ANIM_MS = 300L
     }
 }

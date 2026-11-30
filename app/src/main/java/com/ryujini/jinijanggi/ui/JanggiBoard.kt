@@ -492,13 +492,14 @@ private fun DrawScope.drawHint(geo: Geo, m: Move, userSide: Side) {
 /* ---------------- 알 그리기 ---------------- */
 
 /**
- * 칸 너비에 대한 알 지름 비율 — 참고 사진처럼 판을 꽉 채우게 크게 잡았습니다.
- * 궁은 칸의 96%, 차·포·마·상은 90%, 사·졸/병은 68%.
+ * 칸 너비에 대한 알 지름 비율 — 참고 사진처럼 판을 꽉 채우게 크게 잡되,
+ * 격자선이 숨 쉴 수 있도록 예전보다 5% 작게 잡았습니다.
+ * 궁은 칸의 91.2%, 차·포·마·상은 85.5%, 사·졸/병은 64.6%.
  */
 private fun pieceScale(kind: Kind): Float = when (kind) {
-    Kind.GENERAL -> 0.96f
-    Kind.CHARIOT, Kind.CANNON, Kind.HORSE, Kind.ELEPHANT -> 0.90f
-    Kind.ADVISOR, Kind.SOLDIER -> 0.68f
+    Kind.GENERAL -> 0.912f
+    Kind.CHARIOT, Kind.CANNON, Kind.HORSE, Kind.ELEPHANT -> 0.855f
+    Kind.ADVISOR, Kind.SOLDIER -> 0.646f
 }
 
 private fun DrawScope.drawPieces(

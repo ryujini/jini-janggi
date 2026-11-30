@@ -119,9 +119,7 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
         modifier = Modifier
             .fillMaxSize()
             .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF0C1410), Color(0xFF17241C), Color(0xFF0B120E))
-                )
+                Brush.verticalGradient(Ink.bg)
             )
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -147,6 +145,17 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                 // 판 비율(9:10)을 지키면서 주어진 영역을 넘지 않게 계산합니다.
                 val boardH = minOf(maxHeight, maxWidth / 0.9f)
                 val boardW = boardH * 0.9f
+                // 테마에 맞는 은은한 빛이 판 뒤에 번집니다(다크·일반·클래식).
+                Box(
+                    modifier = Modifier
+                        .size(boardW, boardH)
+                        .align(Alignment.Center)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(Ink.boardHalo, Color(0x00000000))
+                            )
+                        )
+                )
                 JanggiBoardView(
                     board = game.board,
                     selected = game.selected,
@@ -556,7 +565,7 @@ private fun ScoreBar(game: GameController) {
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ScorePill("초", choScore, Color(0xFF63B9A0), game.mySide == Side.CHO)
+        ScorePill("초", choScore, Ink.choAccent, game.mySide == Side.CHO)
         Spacer(Modifier.weight(1f))
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
@@ -573,7 +582,7 @@ private fun ScoreBar(game: GameController) {
             }
         }
         Spacer(Modifier.weight(1f))
-        ScorePill("한", hanScore, Color(0xFFE08A87), game.mySide == Side.HAN)
+        ScorePill("한", hanScore, Ink.hanAccent, game.mySide == Side.HAN)
     }
 }
 
@@ -619,13 +628,13 @@ private fun ClockPill(
     active: Boolean,
     isMine: Boolean
 ) {
-    val color = if (side == Side.CHO) Color(0xFF63B9A0) else Color(0xFFE08A87)
+    val color = if (side == Side.CHO) Ink.choAccent else Ink.hanAccent
     val low = !tc.unlimited && clock.displayMs <= 10_000L
     val shape = RoundedCornerShape(9.dp)
     Row(
         modifier = Modifier
             .clip(shape)
-            .background(if (active) color.copy(alpha = 0.16f) else Color(0x10FFFFFF))
+            .background(if (active) color.copy(alpha = 0.16f) else Ink.chipFill)
             .border(
                 if (active) 1.4.dp else 1.dp,
                 if (active) color.copy(alpha = 0.85f) else Ink.cardLine,
@@ -717,14 +726,14 @@ private fun CapturedStrip(
             if (kinds.isNotEmpty()) Spacer(Modifier.width(6.dp))
             Text(
                 label,
-                color = Ink.muted.copy(alpha = 0.7f),
+                color = if (Ink.light) Ink.muted else Ink.muted.copy(alpha = 0.7f),
                 fontSize = 10.sp,
                 maxLines = 1
             )
         } else {
             Text(
                 label,
-                color = Ink.muted.copy(alpha = 0.7f),
+                color = if (Ink.light) Ink.muted else Ink.muted.copy(alpha = 0.7f),
                 fontSize = 10.sp,
                 maxLines = 1
             )

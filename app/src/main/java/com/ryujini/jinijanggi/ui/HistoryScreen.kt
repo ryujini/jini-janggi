@@ -62,7 +62,7 @@ fun HistoryScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(
-                Brush.verticalGradient(listOf(Color(0xFF0A1310), Color(0xFF13241C), Color(0xFF0A120F)))
+                Brush.verticalGradient(Ink.bg)
             )
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -122,16 +122,16 @@ fun HistoryScreen(
 private fun RecordCard(rec: GameRecord, onClick: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     val resultColor = when (rec.outcome) {
-        Outcome.WIN -> Color(0xFF5FD3A8)
-        Outcome.LOSE -> Color(0xFFE38C8A)
+        Outcome.WIN -> if (Ink.light) Color(0xFF177A5A) else Color(0xFF5FD3A8)
+        Outcome.LOSE -> if (Ink.light) Color(0xFFB03A34) else Color(0xFFE38C8A)
         Outcome.DRAW -> Ink.muted
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color(0x1AFFFFFF))
-            .border(1.dp, Color(0x26FFFFFF), shape)
+            .background(Ink.chipFill)
+            .border(1.dp, Ink.chipBorder, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -209,7 +209,7 @@ fun ReplayScreen(record: GameRecord, onBack: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .background(
-                Brush.verticalGradient(listOf(Color(0xFF0C1410), Color(0xFF17241C), Color(0xFF0B120E)))
+                Brush.verticalGradient(Ink.bg)
             )
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -247,7 +247,9 @@ fun ReplayScreen(record: GameRecord, onBack: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
-                color = if (record.outcome == Outcome.WIN) Color(0xFF5FD3A8) else Ink.muted,
+                color = if (record.outcome == Outcome.WIN) {
+                    if (Ink.light) Color(0xFF177A5A) else Color(0xFF5FD3A8)
+                } else Ink.muted,
                 fontSize = 12.sp
             )
             Spacer(Modifier.height(4.dp))
@@ -348,7 +350,7 @@ private fun StudyButton(onClick: () -> Unit) {
             .padding(horizontal = 10.dp, vertical = 4.dp)
             .height(46.dp)
             .clip(shape)
-            .background(Brush.horizontalGradient(listOf(Color(0x33FFD98A), Color(0x1AFFD98A))))
+            .background(Brush.horizontalGradient(listOf(Ink.selectedFill, Ink.selectedFill.copy(alpha = 0.45f))))
             .border(1.4.dp, Ink.gold.copy(alpha = 0.85f), shape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -387,8 +389,8 @@ private fun androidx.compose.foundation.layout.RowScope.ReplayButton(
             .weight(1f)
             .height(42.dp)
             .clip(shape)
-            .background(if (enabled) Color(0x22FFFFFF) else Color(0x0AFFFFFF))
-            .border(1.dp, if (enabled) Color(0x44FFFFFF) else Color(0x14FFFFFF), shape)
+            .background(if (enabled) Ink.chipFill else Ink.chipFill.copy(alpha = 0.4f))
+            .border(1.dp, if (enabled) Ink.chipBorder else Ink.chipBorder.copy(alpha = 0.5f), shape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {

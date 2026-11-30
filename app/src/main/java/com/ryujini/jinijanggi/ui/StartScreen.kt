@@ -123,29 +123,36 @@ fun StartScreen(
 
                 Spacer(Modifier.height(5.dp))
                 GlassCard {
-                    SectionTitle("AI 급수")
-                    LevelDropdown(game)
+                    // AI 급수와 대국 시간을 **한 줄에** 나란히 — 폰 폭에서도 글자가 잘리지 않게
+                    // 급수는 좌우 한 칸, 시간은 2×2 칸으로 나눠 담았습니다.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            SectionTitle("AI 급수")
+                            LevelDropdown(game, compact = true)
+                        }
+                        Column(Modifier.weight(1.16f)) {
+                            SectionTitle("대국 시간")
+                            TimeControlChips(game)
+                        }
+                    }
                     Spacer(Modifier.height(4.dp))
                     Text(
                         levelCaption(game.level),
                         color = Ink.muted,
-                        fontSize = 10.sp,
+                        fontSize = 9.5.sp,
                         lineHeight = 12.sp,
                         maxLines = 1
                     )
                     Text(
                         game.level.blurb,
                         color = Ink.gold.copy(alpha = 0.85f),
-                        fontSize = 10.sp,
+                        fontSize = 9.5.sp,
                         lineHeight = 12.sp,
                         maxLines = 1
                     )
-                }
-
-                Spacer(Modifier.height(5.dp))
-                GlassCard {
-                    SectionTitle("대국 시간")
-                    TimeControlGrid(game)
                 }
 
                 Spacer(Modifier.height(2.dp))
@@ -201,14 +208,12 @@ fun StartScreen(
 private fun GlassBackground() {
     Canvas(modifier = Modifier.fillMaxSize()) {
         drawRect(
-            Brush.verticalGradient(
-                listOf(Color(0xFF07110E), Color(0xFF0F231B), Color(0xFF07120F))
-            )
+            Brush.verticalGradient(Ink.bg)
         )
-        // 에메랄드·금빛·청록 번짐
+        // 테마마다 다른 빛 번짐(다크=에메랄드·금빛 / 일반=옅은 초록 / 클래식=한지빛)
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(Color(0xFF1E7A5E).copy(alpha = 0.45f), Color(0x00000000)),
+                listOf(Ink.glow[0], Color(0x00000000)),
                 center = Offset(size.width * 0.12f, size.height * 0.10f),
                 radius = size.width * 0.85f
             ),
@@ -217,7 +222,7 @@ private fun GlassBackground() {
         )
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(Color(0xFF8A6A2A).copy(alpha = 0.28f), Color(0x00000000)),
+                listOf(Ink.glow[1], Color(0x00000000)),
                 center = Offset(size.width * 0.95f, size.height * 0.55f),
                 radius = size.width * 0.75f
             ),
@@ -226,7 +231,7 @@ private fun GlassBackground() {
         )
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(Color(0xFF2A9C86).copy(alpha = 0.22f), Color(0x00000000)),
+                listOf(Ink.glow[2], Color(0x00000000)),
                 center = Offset(size.width * 0.4f, size.height * 0.95f),
                 radius = size.width * 0.9f
             ),
@@ -234,10 +239,11 @@ private fun GlassBackground() {
             center = Offset(size.width * 0.4f, size.height * 0.95f)
         )
         // 아주 옅은 세로 나뭇결
+        val grain = if (Ink.light) Color(0xFF6B4A26).copy(alpha = 0.016f) else Color.White.copy(alpha = 0.012f)
         for (i in 0 until 26) {
             val x = size.width * i / 25f
             drawLine(
-                Color.White.copy(alpha = 0.012f),
+                grain,
                 Offset(x, 0f),
                 Offset(x, size.height),
                 strokeWidth = size.width * 0.01f
@@ -258,16 +264,12 @@ private fun GlassCard(
             .fillMaxWidth()
             .clip(shape)
             .background(
-                Brush.verticalGradient(
-                    listOf(Color(0x26FFFFFF), Color(0x0DFFFFFF), Color(0x14FFFFFF))
-                )
+                Brush.verticalGradient(Ink.glass)
             )
             .border(
                 BorderStroke(
                     1.dp,
-                    Brush.verticalGradient(
-                        listOf(Color(0x59FFFFFF), Color(0x1AFFFFFF), Color(0x0DFFFFFF))
-                    )
+                    Brush.verticalGradient(Ink.glassBorder)
                 ),
                 shape
             )
@@ -351,11 +353,11 @@ private fun CharimCard(
             .heightIn(min = 46.dp)
             .clip(shape)
             .background(
-                if (selected) Color(0x33D9B56E) else Color(0x14FFFFFF)
+                if (selected) Ink.selectedFill else Ink.chipFill
             )
             .border(
                 if (selected) 1.6.dp else 1.dp,
-                if (selected) Ink.gold else Color(0x26FFFFFF),
+                if (selected) Ink.gold else Ink.chipBorder,
                 shape
             )
             .clickable(onClick = onClick)
@@ -440,34 +442,47 @@ private fun octagonPath(c: Offset, r: Float): Path {
 /* ------------------------------------------------------------ 급수 */
 
 @Composable
-private fun LevelDropdown(game: GameController) {
+private fun LevelDropdown(game: GameController, compact: Boolean = false) {
     var expanded by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
     Box {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(if (compact) 32.dp else 40.dp)
                 .clip(shape)
-                .background(Color(0x1FFFFFFF))
-                .border(1.dp, Color(0x33FFFFFF), shape)
+                .background(Ink.chipFill)
+                .border(1.dp, Ink.chipBorder, shape)
                 .clickable { expanded = true }
-                .padding(horizontal = 12.dp, vertical = 5.dp),
+                .padding(horizontal = if (compact) 9.dp else 12.dp, vertical = 0.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f)) {
+            if (compact) {
                 Text(
                     game.level.label,
                     color = Ink.cream,
                     fontSize = 14.sp,
                     lineHeight = 16.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
                 )
-                Text(
-                    "18급부터 9단까지 27단계",
-                    color = Ink.muted,
-                    fontSize = 10.sp,
-                    lineHeight = 12.sp
-                )
+            } else {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        game.level.label,
+                        color = Ink.cream,
+                        fontSize = 14.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "18급부터 9단까지 27단계",
+                        color = Ink.muted,
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp
+                    )
+                }
             }
             Text("▾", color = Ink.gold, fontSize = 16.sp, lineHeight = 18.sp)
         }
@@ -533,37 +548,36 @@ private fun levelCaption(level: Level): String {
 
 /* ------------------------------------------------------------ 시간 */
 
+/**
+ * 대국 시간 네 가지 — 좁은 반쪽 폭에서도 글자가 잘리지 않도록 2×2 로 놓습니다.
+ * (왼쪽에는 AI 급수가 같은 줄에 서 있습니다.)
+ */
 @Composable
-private fun TimeControlGrid(game: GameController) {
-    // 네 가지를 한 줄에 — 화면을 아끼고 한눈에 고르게
-    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        TimeControl.OPTIONS.forEach { tc ->
-            TimeChip(tc, game.timeControl.id == tc.id, Modifier.weight(1f)) {
-                game.selectTimeControl(tc)
+private fun TimeControlChips(game: GameController) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TimeControl.OPTIONS.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                pair.forEach { tc ->
+                    TimeChip(tc, game.timeControl.id == tc.id, Modifier.weight(1f)) {
+                        game.selectTimeControl(tc)
+                    }
+                }
             }
         }
     }
-    Spacer(Modifier.height(4.dp))
-    Text(
-        "3·5·10분은 초읽기 30초 3회",
-        color = Ink.muted.copy(alpha = 0.8f),
-        fontSize = 9.sp,
-        lineHeight = 11.sp,
-        maxLines = 1
-    )
 }
 
 @Composable
 private fun TimeChip(tc: TimeControl, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = modifier
-            .height(38.dp)
+            .height(30.dp)
             .clip(shape)
-            .background(if (selected) Color(0x33D9B56E) else Color(0x14FFFFFF))
+            .background(if (selected) Ink.selectedFill else Ink.chipFill)
             .border(
-                if (selected) 1.6.dp else 1.dp,
-                if (selected) Ink.gold else Color(0x26FFFFFF),
+                if (selected) 1.5.dp else 1.dp,
+                if (selected) Ink.gold else Ink.chipBorder,
                 shape
             )
             .clickable(onClick = onClick),
@@ -572,8 +586,8 @@ private fun TimeChip(tc: TimeControl, selected: Boolean, modifier: Modifier = Mo
         Text(
             tc.label,
             color = if (selected) Ink.cream else Ink.muted,
-            fontSize = 12.5.sp,
-            lineHeight = 14.sp,
+            fontSize = 12.sp,
+            lineHeight = 13.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1
         )
@@ -594,11 +608,9 @@ private fun BottomActionBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xE60A1512), Color(0xFF060D0B))
-                )
+                Brush.verticalGradient(Ink.bottom)
             )
-            .border(BorderStroke(1.dp, Color(0x1FFFFFFF)))
+            .border(BorderStroke(1.dp, Ink.chipBorder))
             .navigationBarsPadding()
             .padding(horizontal = 12.dp, vertical = 5.dp)
     ) {
@@ -611,7 +623,7 @@ private fun BottomActionBar(
             contentPadding = PaddingValues(0.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = Ink.gold,
-                contentColor = Color(0xFF211809)
+                contentColor = Ink.onAccent
             )
         ) {
             Text("대국 시작", fontSize = 18.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
@@ -637,7 +649,7 @@ private fun BottomActionBar(
                     .weight(1f)
                     .height(40.dp),
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, Color(0x4DFFFFFF)),
+                border = BorderStroke(1.dp, Ink.chipBorder),
                 contentPadding = PaddingValues(0.dp)
             ) {
                 Text(
@@ -682,10 +694,10 @@ private fun SideChip(
             .clip(shape)
             .clickable(onClick = onClick),
         shape = shape,
-        color = if (selected) Color(0x33D9B56E) else Color(0x14FFFFFF),
+        color = if (selected) Ink.selectedFill else Ink.chipFill,
         border = BorderStroke(
             if (selected) 1.6.dp else 1.dp,
-            if (selected) Ink.gold else Color(0x26FFFFFF)
+            if (selected) Ink.gold else Ink.chipBorder
         )
     ) {
         Row(
@@ -699,7 +711,7 @@ private fun SideChip(
                 fontWeight = FontWeight.Bold,
                 fontSize = 21.sp,
                 lineHeight = 23.sp,
-                color = if (side == Side.CHO) Color(0xFF7FB2F0) else Color(0xFFE88B84)
+                color = if (side == Side.CHO) Ink.choBright else Ink.hanBright
             )
             Spacer(Modifier.width(6.dp))
             Text(sub, color = Ink.muted, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
