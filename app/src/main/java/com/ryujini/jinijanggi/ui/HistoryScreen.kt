@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ryujini.jinijanggi.game.AnalysisBoard
 import com.ryujini.jinijanggi.game.GameController
 import com.ryujini.jinijanggi.game.GameRecord
 import com.ryujini.jinijanggi.game.HistoryStore
@@ -182,14 +184,26 @@ private fun formatDate(ms: Long): String =
     SimpleDateFormat("yyyy.MM.dd HH:mm", Locale.KOREA).format(Date(ms))
 
 /**
- * 복기 화면 — 처음 / 이전 수 / 다음 수 / 끝 버튼으로 한 수씩 넘겨 봅니다.
+ * 복기 화면 — 처음 / 이전 수 / 다음 수 / 끝 버튼으로 한 수씩 넘겨 보고,
+ * 원하는 장면에서 **놓아보기** 를 켜면 그 판면에서 직접 양쪽 말을 두어 보며 연구할 수 있습니다.
  */
 @Composable
 fun ReplayScreen(record: GameRecord, onBack: () -> Unit) {
     val frames: List<ReplayFrame> = remember(record) { HistoryStore.frames(record) }
     var index by remember(record) { mutableIntStateOf(0) }
+    var analysis by remember(record) { mutableStateOf<AnalysisBoard?>(null) }
+    // 놓아보기 판이 바뀔 때마다 화면을 다시 그리기 위한 신호(순수 Kotlin 판이라 상태를 따로 셉니다).
+    val studyTick = remember(record) { mutableIntStateOf(0) }
     val frame = frames.getOrNull(index) ?: frames.first()
     val lastIndex = frames.size - 1
+
+    // studyTick 을 읽어야 다시 그려집니다.
+    studyTick.intValue
+    val study = analysis
+    val board = study?.board ?: frame.board
+    val selected = study?.selected
+    val targets = study?.targets ?: emptyList()
+    val lastMove = study?.lastMove ?: frame.lastMove
 
     Box(
         modifier = Modifier
@@ -210,11 +224,11 @@ fun ReplayScreen(record: GameRecord, onBack: () -> Unit) {
                 }
                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        "복기",
+                        if (study != null) "놓아보기" else "복기",
                         fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
-                        color = Ink.cream
+                        color = if (study != null) Ink.gold else Ink.cream
                     )
                     Text(
                         "${formatDate(record.timeMs)} · ${record.mySide.korean} · AI ${record.levelLabel}",
@@ -226,7 +240,11 @@ fun ReplayScreen(record: GameRecord, onBack: () -> Unit) {
             }
 
             Text(
-                text = "${record.title} · ${index} / ${record.moveCount}수",
+                text = if (study != null) {
+                    "${record.title} · ${index} / ${record.moveCount}수 자리에서 직접 두는 중"
+                } else {
+                    "${record.title} · ${index} / ${record.moveCount}수"
+                },
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
                 color = if (record.outcome == Outcome.WIN) Color(0xFF5FD3A8) else Ink.muted,
@@ -243,46 +261,105 @@ fun ReplayScreen(record: GameRecord, onBack: () -> Unit) {
                 val boardH = minOf(maxHeight, maxWidth / 0.9f)
                 val boardW = boardH * 0.9f
                 JanggiBoardView(
-                    board = frame.board,
-                    selected = null,
-                    targets = emptyList(),
-                    lastMove = frame.lastMove,
+                    board = board,
+                    selected = selected,
+                    targets = targets,
+                    lastMove = lastMove,
                     hint = null,
                     checkSide = null,
                     userSide = record.mySide,
                     boardStyle = BoardStyle.PRESSED_WOOD,
                     pieceStyle = PieceStyle.IVORY_3D,
-                    onTap = { },
+                    onTap = { i ->
+                        study?.let {
+                            it.tap(i)
+                            studyTick.intValue++
+                        }
+                    },
                     modifier = Modifier
                         .size(boardW, boardH)
                         .align(Alignment.Center)
                 )
             }
 
-            // 지금 장면의 수 설명
+            // 지금 장면의 수 설명 / 놓아보기 안내
             Text(
-                text = if (index == 0) "시작 자세"
-                else describeMove(record, frames[index - 1].board, index - 1),
+                text = when {
+                    study != null -> if (study.stuck) {
+                        "${study.sideToMove.korean} 진영은 둘 수 있는 수가 없습니다 — 되돌리기를 누르세요"
+                    } else {
+                        "${study.sideToMove.korean} 차례 — 알을 골라 직접 두어 보세요 (직접 둔 수 ${study.moveCount}수)"
+                    }
+                    index == 0 -> "시작 자세"
+                    else -> describeMove(record, frames[index - 1].board, index - 1)
+                },
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
-                color = Ink.cream,
+                color = if (study != null) Ink.gold else Ink.cream,
                 fontSize = 13.sp
             )
             Spacer(Modifier.height(6.dp))
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                ReplayButton("처음", index > 0) { index = 0 }
-                ReplayButton("이전 수", index > 0) { index = (index - 1).coerceAtLeast(0) }
-                ReplayButton("다음 수", index < lastIndex) { index = (index + 1).coerceAtMost(lastIndex) }
-                ReplayButton("끝", index < lastIndex) { index = lastIndex }
+            if (study == null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    ReplayButton("처음", index > 0) { index = 0 }
+                    ReplayButton("이전 수", index > 0) { index = (index - 1).coerceAtLeast(0) }
+                    ReplayButton("다음 수", index < lastIndex) { index = (index + 1).coerceAtMost(lastIndex) }
+                    ReplayButton("끝", index < lastIndex) { index = lastIndex }
+                }
+                StudyButton(onClick = {
+                    analysis = AnalysisBoard(frame.board, frame.turn)
+                    studyTick.intValue++
+                })
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    ReplayButton("되돌리기", study.canUndo) {
+                        if (study.undo()) studyTick.intValue++
+                    }
+                    ReplayButton("이 자세로 다시", study.moveCount > 0) {
+                        analysis = AnalysisBoard(frame.board, frame.turn)
+                        studyTick.intValue++
+                    }
+                    ReplayButton("원래 기보로", true) { analysis = null }
+                }
             }
             Spacer(Modifier.height(10.dp))
         }
+    }
+}
+
+/** 복기 화면 아래 — 이 장면에서 직접 두어 보는 `놓아보기` 버튼. */
+@Composable
+private fun StudyButton(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .height(46.dp)
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(Color(0x33FFD98A), Color(0x1AFFD98A))))
+            .border(1.4.dp, Ink.gold.copy(alpha = 0.85f), shape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            "놓아보기 — 이 자세에서 직접 둬 보기",
+            color = Ink.gold,
+            fontFamily = FontFamily.Serif,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp
+        )
     }
 }
 

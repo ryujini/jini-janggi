@@ -3,11 +3,18 @@ package com.ryujini.jinijanggi
 import android.content.Context
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.ryujini.jinijanggi.game.Charim
 import com.ryujini.jinijanggi.game.GameController
+import com.ryujini.jinijanggi.game.GameRecord
+import com.ryujini.jinijanggi.game.Outcome
+import com.ryujini.jinijanggi.game.Side
 import com.ryujini.jinijanggi.game.TimeControl
+import com.ryujini.jinijanggi.game.parseUciMove
 import com.ryujini.jinijanggi.ui.GameScreen
 import com.ryujini.jinijanggi.ui.JiniJanggiTheme
+import com.ryujini.jinijanggi.ui.ReplayScreen
 import com.ryujini.jinijanggi.ui.StartScreen
 import org.junit.Rule
 import org.junit.Test
@@ -59,5 +66,37 @@ class UiSmokeTest {
         rule.onNodeWithText("무르기").assertExists()
         rule.onNodeWithText("한수쉼").assertExists()
         rule.onNodeWithText("기권").assertExists()
+    }
+
+    @Test
+    fun replayScreenOpensStudyModeAndReturns() {
+        val record = GameRecord(
+            id = 1L,
+            timeMs = 1_800_000_000_000L,
+            mySide = Side.CHO,
+            levelLabel = "10급",
+            outcome = Outcome.WIN,
+            title = "초 승",
+            myCharim = Charim.MA_SANG_SANG_MA,
+            aiCharim = Charim.MA_SANG_SANG_MA,
+            moves = listOfNotNull(parseUciMove("b1c3"), parseUciMove("h10g8"))
+        )
+        rule.setContent {
+            JiniJanggiTheme { ReplayScreen(record = record, onBack = {}) }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("처음").assertExists()
+        rule.onNodeWithText("다음 수").assertExists()
+
+        // 놓아보기 켜기 → 직접 두는 판으로 바뀌고 '원래 기보로' 버튼이 나옵니다.
+        rule.onNodeWithText("놓아보기 — 이 자세에서 직접 둬 보기").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("원래 기보로").assertExists()
+        rule.onNodeWithText("되돌리기").assertExists()
+
+        // 원래 기보로 돌아가기 → 복기 버튼들이 다시 나옵니다.
+        rule.onNodeWithText("원래 기보로").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("다음 수").assertExists()
     }
 }

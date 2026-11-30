@@ -696,7 +696,7 @@ private fun ScorePill(label: String, score: Double, color: Color, isMine: Boolea
     }
 }
 
-/** 잡은 알을 차례대로 쌓아 보여 주는 줄. */
+/** 잡은 알을 차례대로 쌓아 보여 주는 줄. 알을 크게 그리고 줄바꿈을 받칩니다. */
 @Composable
 private fun CapturedStrip(
     kinds: List<Kind>,
@@ -708,13 +708,12 @@ private fun CapturedStrip(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(24.dp)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 12.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (alignEnd) Arrangement.End else Arrangement.Start
     ) {
         if (alignEnd) {
-            CapturedRow(kinds = kinds, side = side, pieceStyle = pieceStyle)
+            CapturedRow(kinds = kinds, side = side, pieceStyle = pieceStyle, modifier = Modifier.weight(1f, fill = false))
             if (kinds.isNotEmpty()) Spacer(Modifier.width(6.dp))
             Text(
                 label,
@@ -730,7 +729,7 @@ private fun CapturedStrip(
                 maxLines = 1
             )
             if (kinds.isNotEmpty()) Spacer(Modifier.width(6.dp))
-            CapturedRow(kinds = kinds, side = side, pieceStyle = pieceStyle)
+            CapturedRow(kinds = kinds, side = side, pieceStyle = pieceStyle, modifier = Modifier.weight(1f, fill = false))
         }
     }
 }

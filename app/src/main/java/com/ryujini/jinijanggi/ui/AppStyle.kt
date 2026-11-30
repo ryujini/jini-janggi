@@ -19,20 +19,23 @@ enum class BoardStyle(
     val heavyLine: Color,
     val border: Color,
     val dot: Color,
-    val frameEdge: Color
+    val frameEdge: Color,
+    /** 참고 사진과 같은 원목 텍스처(drawable-nodpi/board_wood.png)를 쓰는 판. */
+    val photo: Boolean = false
 ) {
     PRESSED_WOOD(
-        label = "밝은 원목",
-        note = "고대비 기본",
-        frame = listOf(Color(0xFFD3AC72), Color(0xFFB98C4E), Color(0xFF8A6132)),
-        face = listOf(Color(0xFFFBF0D2), Color(0xFFF6E4B8), Color(0xFFF1DCA9), Color(0xFFE9CE96)),
-        grainLight = Color(0xFFFFFFFF),
-        grainDark = Color(0xFFC79A5C),
-        line = Color(0xFF7A5327),
-        heavyLine = Color(0xFF553417),
-        border = Color(0xFF8A6132),
-        dot = Color(0xFF6B4720),
-        frameEdge = Color(0xFF4A2F14)
+        label = "사진 원목",
+        note = "참고 사진과 같게",
+        frame = listOf(Color(0xFFDDB65E), Color(0xFFCFA24A), Color(0xFF9A7530)),
+        face = listOf(Color(0xFFDFB45A), Color(0xFFD9AE52), Color(0xFFD2A64A), Color(0xFFCF9F44)),
+        grainLight = Color(0xFFF6DCA0),
+        grainDark = Color(0xFFB68A3C),
+        line = Color(0xFF2B1E10),
+        heavyLine = Color(0xFF2B1E10),
+        border = Color(0xFF2B1E10),
+        dot = Color(0xFF2B1E10),
+        frameEdge = Color(0xFF2E1D07),
+        photo = true
     ),
     PINE(
         label = "비자나무",
@@ -89,17 +92,20 @@ enum class PieceStyle(
     val edge: Color,
     val innerRing: Color,
     val choText: Color,
-    val hanText: Color
+    val hanText: Color,
+    /** 참고 사진과 같은 알 스프라이트(drawable-nodpi/piece_*.png)를 쓰는 알. */
+    val photo: Boolean = false
 ) {
     IVORY_3D(
-        label = "선명 상아",
-        note = "고대비 기본",
-        face = listOf(Color(0xFFFFFFFA), Color(0xFFFBF4E4), Color(0xFFF0E4CB)),
-        wall = listOf(Color(0xFFD7D2C6), Color(0xFF9C9689)),
-        edge = Color(0xFF7E786D),
-        innerRing = Color(0xFFB9B2A3),
-        choText = Color(0xFF10307F),
-        hanText = Color(0xFFB01818)
+        label = "사진 상아",
+        note = "참고 사진과 같게",
+        face = listOf(Color(0xFFFAFBFC), Color(0xFFF2F4F6), Color(0xFFDFE3E7)),
+        wall = listOf(Color(0xFFC6CACE), Color(0xFF7E848A)),
+        edge = Color(0xFF6A7076),
+        innerRing = Color(0xFFA6ACB2),
+        choText = Color(0xFF12267E),
+        hanText = Color(0xFFC41C16),
+        photo = true
     ),
     CLASSIC(
         label = "전통 나무알",
