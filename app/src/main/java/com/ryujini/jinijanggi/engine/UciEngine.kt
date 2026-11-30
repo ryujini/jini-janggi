@@ -9,6 +9,9 @@ import java.io.OutputStreamWriter
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
+/** 엔진이 MultiPV 로 내놓은 후보 수 하나. [rank] 는 1부터(1 = 최선). */
+data class EngineLine(val move: String, val rank: Int, val scoreCp: Int?)
+
 /**
  * Fairy-Stockfish (janggi 변형) 와 UCI 로 이야기하는 아주 작은 클라이언트.
  *
@@ -102,14 +105,75 @@ class UciEngine(private val binary: File, private val workDir: File? = null) {
         elo: Int? = null,
         extraMoves: String? = null
     ): String? {
-        if (skill != null) setOption("Skill Level", skill.toString())
+        val lines = search(fen, skill, multiPv = 1, nodes = null, movetimeMs = movetimeMs, limitStrength = limitStrength, elo = elo)
+        return lines.firstOrNull()?.move
+    }
+
+    /**
+     * MultiPV 로 여러 후보 수를 받아 옵니다(난이도별 확률 선택에 씁니다).
+     *
+     * [nodes] 가 있으면 `go nodes N`, 없으면 `go movetime M` 으로 탐색합니다.
+     * 결과는 순위(1위부터) 순서입니다. 엔진이 bestmove 만 주고 info 를 주지 않으면
+     * bestmove 하나만 담아 돌려줍니다.
+     */
+    fun search(
+        fen: String,
+        skill: Int? = null,
+        multiPv: Int = 1,
+        nodes: Int? = null,
+        movetimeMs: Int? = null,
+        limitStrength: Boolean? = null,
+        elo: Int? = null
+    ): List<EngineLine> {
+        if (skill != null) setOption("Skill Level", skill.coerceIn(0, 20).toString())
+        setOption("MultiPV", multiPv.coerceAtLeast(1).toString())
         if (limitStrength != null) setOption("UCI_LimitStrength", if (limitStrength) "true" else "false")
         if (elo != null) setOption("UCI_Elo", elo.toString())
-        move(fen, movetimeMs)
-        val line = waitFor({ it.startsWith("bestmove") }, (movetimeMs + 25000).toLong())
-        if (line == null) return null
-        val parts = line.split(" ")
-        return if (parts.size >= 2) parts[1] else null
+
+        val moves = if (fen.isBlank()) "" else " fen $fen"
+        lastPosition = "position$moves"
+        send(lastPosition)
+        if (nodes != null) send("go nodes $nodes") else send("go movetime ${movetimeMs ?: 500}")
+
+        val timeout = if (nodes != null) (5000L + nodes / 20L).coerceIn(6000L, 90000L)
+        else ((movetimeMs ?: 500) + 25000L)
+
+        val found = LinkedHashMap<Int, EngineLine>()
+        var best = "0000"
+        val deadline = System.currentTimeMillis() + timeout
+        while (true) {
+            val left = deadline - System.currentTimeMillis()
+            if (left <= 0) break
+            val line = try {
+                lines.poll(minOf(left, 500L), TimeUnit.MILLISECONDS)
+            } catch (e: InterruptedException) {
+                break
+            } ?: continue
+            if (line.startsWith("bestmove")) {
+                val parts = line.split(" ").filter { it.isNotBlank() }
+                if (parts.size >= 2) best = parts[1]
+                break
+            }
+            if (!line.startsWith("info")) continue
+            val parts = line.split(" ").filter { it.isNotBlank() }
+            val rank = parts.indexOf("multipv").takeIf { it >= 0 }?.let { parts.getOrNull(it + 1)?.toIntOrNull() } ?: 1
+            val scoreIdx = parts.indexOf("score")
+            val scoreCp = if (scoreIdx >= 0 && parts.getOrNull(scoreIdx + 1) == "cp") {
+                parts.getOrNull(scoreIdx + 2)?.toIntOrNull()
+            } else null
+            val pvIdx = parts.indexOf("pv")
+            if (pvIdx >= 0) {
+                val mv = parts.getOrNull(pvIdx + 1) ?: continue
+                if (mv == "(none)") continue
+                found[rank] = EngineLine(mv, rank, scoreCp)
+            }
+        }
+
+        val out = found.values.sortedBy { it.rank }.toMutableList()
+        if (best != "0000" && out.none { it.move == best }) {
+            out.add(0, EngineLine(best, 1, null))
+        }
+        return out
     }
 
     /* 마지막으로 보낸 position 을 스스로 기억합니다. go 는 그 판을 둡니다. */
@@ -148,6 +212,15 @@ class UciEngine(private val binary: File, private val workDir: File? = null) {
         }
         if (nodes >= 0) out["_nodes"] = nodes
         return out
+    }
+
+    /** 엔진에 지금 바로 멈추라고 합니다. */
+    fun interrupt() {
+        try {
+            send("stop")
+        } catch (e: Exception) {
+            // 무시
+        }
     }
 
     fun stop() {

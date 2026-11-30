@@ -142,7 +142,7 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                    .padding(horizontal = 2.dp, vertical = 0.dp)
             ) {
                 // 판 비율(9:10)을 지키면서 주어진 영역을 넘지 않게 계산합니다.
                 val boardH = minOf(maxHeight, maxWidth / 0.9f)
@@ -850,6 +850,8 @@ fun InfoDialog(onClose: () -> Unit, game: GameController? = null) {
                         "· 졸·병은 앞과 옆으로, 상대 궁성 사선에서는 대각선으로 잡습니다.\n" +
                         "· 한수쉼이 있고, 양쪽이 잇달아 쉬면 점수로 승부를 냅니다.\n" +
                         "· 빅장(두 궁이 마주 봄)은 무승부입니다.\n" +
+                        "· 같은 판면이 3회 반복되게 만드는 연속 장군은 둘 수 없고,\n" +
+                        "  장군이 아닌 3회 동수 반복은 무승부입니다.\n" +
                         "· 점수: 차13 · 포7 · 마5 · 상3 · 사3 · 졸병2, 한(漢)은 덤 1.5점.",
                     color = Ink.muted,
                     fontSize = 12.sp,
@@ -885,8 +887,18 @@ fun InfoDialog(onClose: () -> Unit, game: GameController? = null) {
                 Spacer(Modifier.height(10.dp))
                 Text("배경음악", color = Ink.gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "가야금·대금·장구로 연주하는 한국 전통 5음계 선율 세 곡(아리랑 변주, 도라지타령, 궁중 평조)을 " +
-                        "앱 안에서 직접 합성해 넣었습니다(외부 음원 사용 없음). 모두 전통 선율을 바탕으로 한 순수 창작 합성입니다.",
+                    "저작권이 없는(퍼블릭 도메인·CC0) 실제 클래식 연주 녹음 세 곡입니다.\n" +
+                        "· 에릭 사티 — 짐노페디 1번\n" +
+                        "· 클로드 드뷔시 — 달빛\n" +
+                        "· 요한 제바스티안 바흐 — G선상의 아리아\n" +
+                        "출처와 라이선스는 저장소의 NOTICE 파일에 적어 두었습니다.",
+                    color = Ink.muted.copy(alpha = 0.85f),
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "폰이 진동·무음 모드이면 착수음·효과음·배경음악이 모두 조용해집니다.",
                     color = Ink.muted.copy(alpha = 0.85f),
                     fontSize = 11.sp,
                     lineHeight = 16.sp

@@ -31,8 +31,8 @@ android {
         applicationId = "com.ryujini.jinijanggi"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.0.4"
 
         // 폰: arm64-v8a, 에뮬레이터: x86_64. 두 ABI 모두 Fairy-Stockfish 를 함께 넣습니다.
         ndk {

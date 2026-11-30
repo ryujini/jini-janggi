@@ -202,15 +202,19 @@ private fun easeInOut(t: Float): Float {
 /* ---------------- 판 그리기 ---------------- */
 
 private class Geo(val w: Float, val h: Float) {
-    val frame = min(w, h) * 0.045f
+    /** 판 바깥 원목 여백 — 알이 잘리지 않을 만큼만 아주 얇게 남깁니다. */
+    val frame = min(w, h) * 0.010f
     val face = Rect(frame, frame, w - frame, h - frame)
-    private val inner = frame * 1.0f
-    val cell = min(
-        (face.width - 2 * inner) / 8f,
-        (face.height - 2 * inner) / 9f
-    )
-    val ox = face.left + (face.width - 8 * cell) / 2f
-    val oy = face.top + (face.height - 9 * cell) / 2f
+
+    /**
+     * 한 칸 크기.
+     * 가장자리 알은 교차점에서 반 칸(0.5) 바깥까지 차지하므로
+     * 가로 8칸 + 양옆 반 칸 = 9칸, 세로 9칸 + 위아래 반 칸 = 10칸으로 계산해
+     * 판과 알이 화면에 최대한 꽉 차면서도 잘리지 않게 합니다.
+     */
+    val cell = min((w - 2f * frame) / 9f, (h - 2f * frame) / 10f)
+    val ox = (w - 8f * cell) / 2f
+    val oy = (h - 9f * cell) / 2f
 
     fun point(x: Int, y: Int, userSide: Side): Offset {
         val sx = BoardView.screenCol(x, userSide)

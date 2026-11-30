@@ -2,6 +2,7 @@ package com.ryujini.jinijanggi.ui
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.SoundPool
 import com.ryujini.jinijanggi.R
 
@@ -10,10 +11,14 @@ import com.ryujini.jinijanggi.R
  *
  * 미리 만들어 둔 나무 타격음(res/raw)을 SoundPool 로 짧게 재생합니다.
  * 착수음은 piece_1~4 네 가지를 번갈아 써서 같은 소리가 반복되지 않습니다.
+ *
+ * 폰이 **진동/무음 모드**이면 착수음·효과음 모두 울리지 않습니다.
+ * (재생할 때마다 매번 확인하므로, 대국 도중 무음으로 바꿔도 바로 따라갑니다.)
  */
 object SoundFx {
 
     private var pool: SoundPool? = null
+    private var audioManager: AudioManager? = null
     private var pickId = 0
     private var captureId = 0
     private var checkId = 0
@@ -26,6 +31,9 @@ object SoundFx {
     fun init(context: Context) {
         if (pool != null) return
         val app = context.applicationContext
+        audioManager = runCatching {
+            app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        }.getOrNull()
         pool = try {
             SoundPool.Builder()
                 .setMaxStreams(8)
@@ -55,8 +63,18 @@ object SoundFx {
         tickId = runCatching { p.load(app, R.raw.tick, 1) }.getOrDefault(0)
     }
 
+    /** 폰이 무음(RINGER_MODE_SILENT) 또는 진동(RINGER_MODE_VIBRATE)인가. */
+    fun muted(ctx: Context? = null): Boolean {
+        val am = audioManager ?: runCatching {
+            (ctx?.applicationContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
+        }.getOrNull()?.also { audioManager = it }
+        val mode = runCatching { am?.ringerMode }.getOrNull() ?: return false
+        return mode == AudioManager.RINGER_MODE_SILENT || mode == AudioManager.RINGER_MODE_VIBRATE
+    }
+
     private fun play(id: Int, volume: Float = 1f, rate: Float = 1f) {
         if (id == 0) return
+        if (muted()) return
         try {
             pool?.play(id, volume, volume, 1, 0, rate.coerceIn(0.5f, 2f))
         } catch (e: Exception) {
@@ -113,6 +131,7 @@ object SoundFx {
             // 무시
         }
         pool = null
+        audioManager = null
         loaded = false
     }
 }

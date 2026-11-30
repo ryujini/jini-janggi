@@ -22,23 +22,78 @@ import org.junit.Test
 class HistoryAndTimeTest {
 
     @Test
-    fun levelsCoverEighteenGeupToThreeDan() {
+    fun levelsCoverEighteenGeupToNineDan() {
         val all = Level.ALL
-        assertEquals(21, all.size)
+        assertEquals(27, all.size)
         assertEquals("18급", all.first().grade)
         assertEquals("1급", all[17].grade)
-        assertEquals("초단", all[18].grade)
+        assertEquals("1단", all[18].grade)
         assertEquals("2단", all[19].grade)
         assertEquals("3단", all[20].grade)
+        assertEquals("9단", all.last().grade)
         assertEquals(all.size, all.map { it.grade }.toSet().size)
 
-        // 18급 → 1급 으로 갈수록 조금씩 강해져야 합니다.
-        for (i in 1 until 18) {
+        // 27단계 표 그대로인지 확인합니다(요청서의 Skill · nodes/movetime · MultiPV · 확률).
+        assertEquals(0, Level.byGrade("18급").skill)
+        assertEquals(25, Level.byGrade("18급").nodes)
+        assertEquals(4, Level.byGrade("18급").multiPv)
+        assertEquals(listOf(30, 30, 25, 15), Level.byGrade("18급").weights)
+        assertEquals(2, Level.byGrade("10급").skill)
+        assertEquals(650, Level.byGrade("10급").nodes)
+        assertEquals(listOf(70, 20, 10), Level.byGrade("10급").weights)
+        assertEquals(8, Level.byGrade("1급").skill)
+        assertEquals(2, Level.byGrade("1급").multiPv)
+        assertEquals(listOf(93, 7), Level.byGrade("1급").weights)
+        assertEquals(10, Level.byGrade("1단").skill)
+        assertEquals(25000, Level.byGrade("1단").nodes)
+        assertEquals(14, Level.byGrade("4단").skill)
+        assertEquals(100000, Level.byGrade("4단").nodes)
+        assertEquals(15, Level.byGrade("5단").skill)
+        assertEquals(300, Level.byGrade("5단").movetimeMs)
+        assertEquals(null, Level.byGrade("5단").nodes)
+        assertEquals(20, Level.byGrade("9단").skill)
+        assertEquals(2000, Level.byGrade("9단").movetimeMs)
+        assertEquals(1, Level.byGrade("9단").multiPv)
+
+        // Skill 은 18급에서 9단으로 갈수록 줄지 않습니다.
+        for (i in 1 until all.size) {
             assertTrue("${all[i].grade} 는 ${all[i - 1].grade} 보다 강해야 합니다", all[i].skill >= all[i - 1].skill)
-            assertTrue(all[i].movetimeMs >= all[i - 1].movetimeMs)
         }
-        for (i in 0 until 18) assertTrue(all[i].limitStrength)
-        for (i in 18 until 21) assertFalse(all[i].limitStrength)
+        // 같은 방식(nodes 구간 / movetime 구간) 안에서는 탐색 한도가 줄지 않습니다.
+        for (i in 1 until all.size) {
+            val prev = all[i - 1]
+            val cur = all[i]
+            if (prev.nodes != null && cur.nodes != null) assertTrue(cur.nodes!! >= prev.nodes!!)
+            if (prev.movetimeMs != null && cur.movetimeMs != null) assertTrue(cur.movetimeMs!! >= prev.movetimeMs!!)
+            assertTrue(cur.multiPv <= prev.multiPv)
+        }
+        // 확률 표는 후보 수와 길이가 같고 합이 100 입니다. 설명도 모두 있습니다.
+        for (l in all) {
+            assertEquals("${l.grade} 확률 개수", l.multiPv, l.weights.size)
+            assertEquals("${l.grade} 확률 합", 100, l.weights.sum())
+            assertTrue("${l.grade} 설명", l.blurb.isNotBlank())
+            assertTrue(l.nodes != null || l.movetimeMs != null)
+        }
+    }
+
+    @Test
+    fun weightedPickFollowsLevelOdds() {
+        val weak = Level.byGrade("18급")
+        val candidates = listOf("a", "b", "c", "d")
+        val rnd = kotlin.random.Random(1234)
+        val counts = HashMap<String, Int>()
+        repeat(20000) {
+            val pick = weak.pick(candidates, rnd)!!
+            counts[pick] = (counts[pick] ?: 0) + 1
+        }
+        // 1·2위가 가장 많고(각 30%), 4위도 15% 안팎으로 나와야 합니다.
+        assertTrue(counts["a"]!! > counts["c"]!!)
+        assertTrue(counts["b"]!! > counts["c"]!!)
+        assertTrue(counts["c"]!! in 4200..5800)
+        assertTrue(counts["d"]!! in 2400..3600)
+        // 후보가 하나뿐이면 그것을 고릅니다.
+        assertEquals("a", weak.pick(listOf("a"), rnd))
+        assertEquals(null, weak.pick(emptyList<String>(), rnd))
     }
 
     @Test

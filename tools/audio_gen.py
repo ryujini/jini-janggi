@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-지니장기 음원 생성기 (외부 음원 없이 순수 합성).
+지니장기 음원 생성기 (효과음 — 외부 음원 없이 순수 합성).
 
-1) 착수음 piece_1~4 — 원목 장기판에 팔각 장기알을 '탁!' 놓는 묵직한 소리.
-   가벼운 고음은 줄이고 140~280Hz 대의 나무 몸통 공명과 판이 울리는 저음을 살립니다.
+1) 착수음 piece_1~4 — 원목 장판 위에 두꺼운 나무·상아 장기알을 '탁' 내려놓는 소리.
+   접촉 클릭 + 나무 몸통 공명 + 상아 알의 짧은 울림 + 판이 울리는 저음 + 짧은 방 반사.
 2) 장군 check — 징과 북이 함께 울리는 묵직한 타격.
 3) 승리 win — 팡파르(밝은 금관 화음 + 징), 패배 lose — 낮게 가라앉는 선율.
 4) 초읽기 tick — 나무 딱딱이 초침.
-5) 배경음악 3곡 — 가야금·대금·장구로 연주하는 한국 전통 5음계 선율
-   (아리랑 변주 / 도라지타령풍 민요 / 궁중 평조풍). 모두 전통 선율을 바탕으로
-   직접 합성한 것이며 외부 음원이나 저작권 있는 샘플을 쓰지 않습니다.
+5) (예전) 배경음악 3곡 — v1.0.4 부터는 저작권 없는 실제 클래식 연주 녹음을
+   tools/fetch_bgm.py 로 받아 res/raw 에 넣습니다(NOTICE 참고). 합성 곡 함수는 기록용으로 남깁니다.
 
-사용: python3 audio_gen.py <출력폴더>
+사용: python3 audio_gen.py <출력폴더> [--sfx-only]
 """
 import math
 import os
@@ -79,73 +78,108 @@ def fade(x, sr, fade_in=0.002, fade_out=0.02):
     return x
 
 
-# ------------------------------------------------------- 묵직한 나무 착수음
-def wood_hit(sr=SR_EFX, dur=0.55, f0=165.0, click=0.30, thump=0.55,
-             high=0.16, seed=7, bright=1.0):
+# ------------------------------------------------------- 사실적인 나무 착수음
+def room_tail(x, sr, wet=0.16, decay=0.055, seed=3, cutoff=4800.0):
     """
-    원목 장기판에 팔각 장기알을 '탁!' 놓는 소리.
+    짧은 방 반사. 0.28초짜리 지수 감쇠 잡음 임펄스 응답을 신호에 섞어,
+    판 위 좁은 방에서 울리는 자연스러운 잔향을 만든다.
+    """
+    rng = np.random.default_rng(seed)
+    n_ir = int(0.28 * sr)
+    t = np.arange(n_ir) / sr
+    ir = rng.normal(0, 1, n_ir) * np.exp(-t / decay)
+    ir = lowpass(ir, cutoff, sr)
+    ir[0] += 6.0                    # 직접음
+    ir[1] += 2.5
+    ir[int(0.004 * sr)] += 1.6      # 첫 반사(판 → 벽)
+    ir[int(0.011 * sr)] += 0.9
+    ir /= np.max(np.abs(ir))
+    tail = np.convolve(x, ir)[: len(x)]
+    return x * (1.0 - wet * 0.35) + tail * wet
 
-    - 140~280Hz 대의 나무 몸통 공명(가장 크게) — 알과 판이 함께 내는 묵직한 울림
-    - 60~90Hz 의 판이 울리는 낮은 '툭'
-    - 아주 짧은 접촉 노이즈(고음은 줄여 둔탁하게)
+
+def piece_strike(sr=SR_EFX, dur=0.36, f0=205.0, seed=1,
+                 click=0.85, body=0.90, ring=0.26, thud=0.55):
+    """
+    원목판 위에 두꺼운 나무·상아 장기알을 내려놓는 소리.
+
+    - 접촉 클릭: 단단한 '탁' (0.8~7kHz, 2~3ms)
+    - 몸통 공명: 180~900Hz 의 비화성 배음이 30~90ms 동안 '퉁'
+    - 상아 울림: 1.2~2.6kHz 의 아주 짧은 '깍'
+    - 판 울림: 70~145Hz 의 낮은 '툭' (100~150ms)
+    - 방 반사: 0.28초 잔향
     """
     rng = np.random.default_rng(seed)
     n = int(dur * sr)
     t = np.arange(n) / sr
 
-    body = np.zeros(n)
-    # (주파수 비율, 진폭, 감쇠시간) — 140~280Hz 몸통 공명이 중심,
-    # 그 위 300~1kHz 대도 살아 있어야 '퉁'이 아니라 '탁'으로 들린다.
+    # 1) 접촉 클릭 — 알이 판에 닿는 순간의 단단한 소리
+    click_sig = bandpass(rng.normal(0, 1, n) * np.exp(-t / 0.0024), 700, 6800, sr)
+    click_sig += highpass(rng.normal(0, 1, n) * np.exp(-t / 0.0011), 4200, sr) * 0.55
+
+    # 2) 나무 몸통 공명 — 180~900Hz 대의 비화성 모드. 알의 두께가 만드는 '퉁'.
+    body_sig = np.zeros(n)
     modes = [
-        (1.00, 0.62, 0.130),
-        (1.35, 0.50, 0.100),
-        (2.10, 0.46, 0.072),
-        (3.20, 0.34, 0.048),
-        (4.80, 0.24, 0.030),
-        (7.00, 0.15, 0.018),
-        (9.60, 0.08, 0.011),
+        (1.00, 0.62, 0.088),   # 알 몸통 기본
+        (1.52, 0.48, 0.062),   # 비화성 2번째(나무 특유)
+        (2.19, 0.33, 0.042),
+        (2.93, 0.24, 0.030),
+        (3.86, 0.15, 0.020),
+        (5.10, 0.09, 0.013),
     ]
     for i, (ratio, amp, dec) in enumerate(modes):
-        f = f0 * ratio * (1.0 + 0.0022 * i) * (1.0 + rng.normal(0, 0.0012))
+        f = f0 * ratio * (1.0 + 0.0018 * i) * (1.0 + rng.normal(0, 0.0015))
         ph = rng.uniform(0, 2 * math.pi)
-        # 아주 살짝 음이 떨어지는 느낌(나무가 눌리며 울림)
-        glide = 1.0 + 0.012 * np.exp(-t / 0.035)
-        body += amp * np.exp(-t / dec) * np.sin(2 * math.pi * f * glide * t + ph)
+        # 닿는 순간 살짝 음이 내려앉는 느낌(나무가 눌리며 울림)
+        glide = 1.0 - 0.018 * (1.0 - np.exp(-t / 0.030))
+        body_sig += amp * np.exp(-t / dec) * np.sin(2 * math.pi * f * glide * t + ph)
 
-    # 판 울림: 낮고 둥근 '툭'
-    thump_sig = np.zeros(n)
-    for f, a, dec in ((62.0, 1.0, 0.115), (88.0, 0.62, 0.085), (118.0, 0.3, 0.06)):
-        thump_sig += a * np.exp(-t / dec) * np.sin(2 * math.pi * f * t + rng.uniform(0, 6.28))
-    thump_sig *= thump * 0.55
+    # 3) 상아 알의 짧은 울림 — 알 자체가 내는 맑은 '깍'
+    ring_sig = np.zeros(n)
+    for f, a, dec in ((1280.0, 0.55, 0.013), (1830.0, 0.38, 0.0095),
+                      (2470.0, 0.24, 0.0068), (3180.0, 0.14, 0.0048)):
+        ring_sig += a * np.exp(-t / dec) * np.sin(
+            2 * math.pi * f * (1 + rng.normal(0, 0.004)) * t + rng.uniform(0, 6.28))
 
-    # 접촉 노이즈: 단단한 '탁' — 0.5~6kHz 대의 아주 짧은 타격
-    noise = rng.normal(0, 1, n) * np.exp(-t / 0.0055)
-    noise = bandpass(noise, 600, 6500 * bright, sr)
-    click_sig = noise * click
+    # 4) 판이 울리는 저음 — 두꺼운 원목 판 전체가 받아 주는 '툭'
+    thud_sig = np.zeros(n)
+    for f, a, dec in ((72.0, 0.45, 0.115), (101.0, 0.34, 0.085), (143.0, 0.24, 0.055)):
+        thud_sig += a * np.exp(-t / dec) * np.sin(
+            2 * math.pi * f * t + rng.uniform(0, 6.28))
+    thud_sig += 0.16 * np.exp(-t / 0.045) * np.sin(2 * math.pi * 52.0 * t)
+    thud_sig *= thud
 
-    # 나무 결이 부딪히는 짧은 중고음
-    air = highpass(rng.normal(0, 1, n) * np.exp(-t / 0.0026), 2600, sr) * high
+    # 5) 맞붙는 순간의 아주 짧은 목재 마찰(자글)
+    grit = bandpass(rng.normal(0, 1, n) * np.exp(-t / 0.0075), 900, 2600, sr) * 0.28
 
-    # 단단한 타격감: 700~900Hz 의 짧은 '톡' (너무 밝지 않게, 아주 짧게)
-    knock = 0.34 * np.exp(-t / 0.020) * np.sin(2 * math.pi * 780.0 * t + 0.4)
-    knock += 0.18 * np.exp(-t / 0.014) * np.sin(2 * math.pi * 1180.0 * t + 1.1)
-
-    sig = body * 0.85 + thump_sig + click_sig * 1.35 + air + knock
-    sig = lowpass(sig, 8500, sr)
-    sig = soft_clip(sig, 1.35)
-    sig = fade(sig, sr, 0.0006, min(0.14, dur * 0.5))
+    sig = (
+        click_sig * click * 4.20
+        + body_sig * body * 0.78
+        + ring_sig * ring * 1.80
+        + thud_sig * 0.26
+        + grit
+    )
+    sig = lowpass(sig, 9500, sr)
+    sig = soft_clip(sig, 1.18)
+    sig = room_tail(sig, sr, wet=0.12, decay=0.035, seed=seed + 500)
+    sig = fade(sig, sr, 0.0004, min(0.16, dur * 0.5))
     return sig
 
 
 def efx_piece(index):
-    """착수음 4종: 조금씩 다른 음높이와 타격으로 같은 소리가 반복되지 않게."""
+    """
+    착수음 4종.
+
+    같은 소리가 반복되지 않도록 알의 크기(음높이)·접촉 강도·잔향을 조금씩 달리합니다.
+    (작은 알은 조금 높고 짧게, 큰 알은 낮고 묵직하게)
+    """
     cfg = [
-        dict(f0=142.0, click=0.62, thump=0.55, high=0.22, seed=11),
-        dict(f0=152.0, click=0.72, thump=0.46, high=0.28, seed=23),
-        dict(f0=136.0, click=0.58, thump=0.62, high=0.19, seed=37),
-        dict(f0=162.0, click=0.78, thump=0.42, high=0.32, seed=43),
+        dict(f0=186.0, click=0.85, body=0.95, ring=0.26, thud=0.60, seed=101),
+        dict(f0=205.0, click=1.10, body=0.86, ring=0.42, thud=0.50, seed=211),
+        dict(f0=176.0, click=0.80, body=1.00, ring=0.24, thud=0.66, seed=307),
+        dict(f0=214.0, click=0.95, body=0.80, ring=0.34, thud=0.46, seed=409),
     ][index % 4]
-    return wood_hit(**cfg)
+    return piece_strike(**cfg)
 
 
 def efx_pick(sr=SR_EFX):
@@ -161,16 +195,30 @@ def efx_pick(sr=SR_EFX):
 
 
 def efx_capture(sr=SR_EFX):
-    """기물을 잡을 때: 알 두 개가 부딪는 더 단단한 '짝!'."""
-    a = wood_hit(sr=sr, dur=0.6, f0=196.0, click=0.52, thump=0.42, high=0.30,
-                 seed=33, bright=1.25)
-    delay = int(0.026 * sr)
-    b = wood_hit(sr=sr, dur=0.45, f0=255.0, click=0.40, thump=0.18, high=0.34,
-                 seed=34, bright=1.5)
+    """
+    기물을 잡을 때: 알 두 개가 부딪히는 더 단단한 '짝!'.
+
+    첫 알이 내려앉는 소리 + 24ms 뒤 잡히는 알이 튕겨 나가며 내는 높은 '깍',
+    그리고 두 충격이 판을 두 번 울리는 소리를 겹칩니다.
+    """
+    a = piece_strike(sr=sr, dur=0.40, f0=182.0, seed=331,
+                     click=1.00, body=1.00, ring=0.34, thud=0.60)
+    delay = int(0.024 * sr)
+    b = piece_strike(sr=sr, dur=0.30, f0=238.0, seed=332,
+                     click=0.95, body=0.72, ring=0.48, thud=0.30)
     if delay + len(b) > len(a):
         a = np.concatenate([a, np.zeros(delay + len(b) - len(a))])
-    a[delay:delay + len(b)] += b * 0.55
-    return a
+    a[delay:delay + len(b)] += b * 0.62
+    # 알끼리 맞붙는 아주 짧은 고음 '칙'
+    n = len(a)
+    t = np.arange(n) / sr
+    rng = np.random.default_rng(333)
+    tick = bandpass(rng.normal(0, 1, n) * np.exp(-t / 0.0020), 2200, 9000, sr) * 0.30
+    shift = int(0.026 * sr)
+    tick[shift:] = tick[: n - shift]
+    tick[:shift] = 0.0
+    a = a + tick
+    return fade(a, sr, 0.0004, 0.10)
 
 
 def efx_check(sr=SR_EFX):
@@ -590,7 +638,7 @@ def efx_tick(sr=SR_EFX):
 
 
 # ---------------------------------------------------------------- main
-def main(out_dir):
+def main(out_dir, sfx_only=False):
     raw = os.path.join(out_dir, "raw")
     os.makedirs(raw, exist_ok=True)
 
@@ -605,10 +653,13 @@ def main(out_dir):
         ("win", efx_win(), SR_EFX),
         ("lose", efx_lose(), SR_EFX),
         ("tick", efx_tick(), SR_EFX),
-        ("bgm_arirang", build_arirang(), SR_BGM),
-        ("bgm_doraji", build_doraji(), SR_BGM),
-        ("bgm_pyeongjo", build_pyeongjo(), SR_BGM),
     ]
+    if not sfx_only:
+        jobs += [
+            ("bgm_arirang", build_arirang(), SR_BGM),
+            ("bgm_doraji", build_doraji(), SR_BGM),
+            ("bgm_pyeongjo", build_pyeongjo(), SR_BGM),
+        ]
     for name, data, sr in jobs:
         path = os.path.join(raw, name + ".wav")
         secs = write_wav(path, data, sr)
@@ -619,4 +670,5 @@ def main(out_dir):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else ".")
+    positional = [a for a in sys.argv[1:] if not a.startswith("--")]
+    main(positional[0] if positional else ".", sfx_only="--sfx-only" in sys.argv)

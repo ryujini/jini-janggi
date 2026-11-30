@@ -7,18 +7,22 @@ import com.ryujini.jinijanggi.R
 /**
  * 배경음악.
  *
- * 가야금·대금·장구로 연주하는 한국 전통 5음계 선율 세 곡을 앱 안에 직접
- * 합성해 넣었습니다(res/raw). 모두 전통 선율을 바탕으로 한 순수 합성입니다.
+ * 저작권이 없는(퍼블릭 도메인·CC0) 실제 클래식 연주 녹음 세 곡을 앱에 넣었습니다.
+ *  - 에릭 사티 — 짐노페디 1번
+ *  - 클로드 드뷔시 — 달빛
+ *  - 요한 제바스티안 바흐 — G선상의 아리아
+ *
  * 기본값은 '없음'이고, 설정에서 고르면 그때부터 조용히 반복 재생합니다.
  * 앱이 뒤로 가면(onPause/onStop) 멈추고, 돌아오면(onResume) 이어서 재생합니다.
+ * 폰이 진동/무음 모드이면 아예 재생하지 않습니다(설정이 바뀌면 돌아올 때 바로 반영).
  */
 object MusicPlayer {
 
     enum class Track(val label: String, val note: String, val rawId: Int) {
         NONE("없음", "조용히 두기", 0),
-        ARIRANG("아리랑 변주", "가야금 · 대금 · 장구", R.raw.bgm_arirang),
-        DORAJI("도라지타령", "흥겨운 민요 장단", R.raw.bgm_doraji),
-        PYEONGJO("궁중 평조", "느리고 장엄한 정악", R.raw.bgm_pyeongjo);
+        GYMNOPEDIE("사티 · 짐노페디 1번", "잔잔한 피아노", R.raw.bgm_gymnopedie),
+        CLAIR_DE_LUNE("드뷔시 · 달빛", "몽환적인 피아노", R.raw.bgm_clair_de_lune),
+        BACH("바흐 · G선상의 아리아", "현악과 피아노", R.raw.bgm_bach_air);
 
         companion object {
             fun byName(name: String?): Track =
@@ -32,6 +36,9 @@ object MusicPlayer {
 
     var current: Track = Track.NONE
         private set
+
+    /** 폰이 무음·진동 모드라 소리를 내면 안 되는가. */
+    fun muted(): Boolean = SoundFx.muted(context)
 
     fun init(context: Context, track: Track) {
         this.context = context.applicationContext
@@ -47,7 +54,7 @@ object MusicPlayer {
             player = MediaPlayer.create(app, track.rawId)?.apply {
                 isLooping = true
                 setVolume(0.55f, 0.55f)
-                if (resumed) start()
+                if (resumed && !muted()) start()
             }
         } catch (e: Exception) {
             player = null
@@ -64,11 +71,15 @@ object MusicPlayer {
         }
     }
 
-    /** 앱으로 돌아왔을 때. */
+    /** 앱으로 돌아왔을 때. 무음·진동 모드면 조용히 멈춰 있습니다. */
     fun onResume() {
         resumed = true
         try {
             val p = player ?: return
+            if (muted()) {
+                if (p.isPlaying) p.pause()
+                return
+            }
             if (!p.isPlaying) p.start()
         } catch (e: Exception) {
             // 무시

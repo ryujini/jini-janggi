@@ -125,6 +125,12 @@ fun StartScreen(
                         color = Ink.muted,
                         fontSize = 11.sp
                     )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        game.level.blurb,
+                        color = Ink.gold.copy(alpha = 0.85f),
+                        fontSize = 11.sp
+                    )
                 }
 
                 Spacer(Modifier.height(10.dp))
@@ -340,22 +346,19 @@ private fun CharimCard(
             .padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // 車 [馬][象]   [馬][象] 車 — 실제 기물 배치 그대로
+        // 馬 象  象 馬 — 차림은 양쪽 馬·象 네 알의 자리만 보여 줍니다(車는 빼고 더 크게).
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            MiniPiece(Kind.CHARIOT, 21.dp, Side.CHO)
-            Row(horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
-                MiniPiece(c.at(1) ?: Kind.HORSE, 21.dp, Side.CHO)
-                MiniPiece(c.at(2) ?: Kind.ELEPHANT, 21.dp, Side.CHO)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
-                MiniPiece(c.at(6) ?: Kind.ELEPHANT, 21.dp, Side.CHO)
-                MiniPiece(c.at(7) ?: Kind.HORSE, 21.dp, Side.CHO)
-            }
-            MiniPiece(Kind.CHARIOT, 21.dp, Side.CHO)
+            MiniPiece(c.at(1) ?: Kind.HORSE, 27.dp, Side.CHO)
+            Spacer(Modifier.width(3.dp))
+            MiniPiece(c.at(2) ?: Kind.ELEPHANT, 27.dp, Side.CHO)
+            Spacer(Modifier.width(9.dp))
+            MiniPiece(c.at(6) ?: Kind.ELEPHANT, 27.dp, Side.CHO)
+            Spacer(Modifier.width(3.dp))
+            MiniPiece(c.at(7) ?: Kind.HORSE, 27.dp, Side.CHO)
         }
         Spacer(Modifier.height(4.dp))
         Text(
@@ -458,7 +461,7 @@ private fun LevelDropdown(game: GameController) {
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    "18급부터 3단까지 21단계",
+                    "18급부터 9단까지 27단계",
                     color = Ink.muted,
                     fontSize = 10.sp
                 )
@@ -480,11 +483,24 @@ private fun LevelDropdown(game: GameController) {
                                 l.label,
                                 color = if (l == game.level) Ink.gold else Ink.cream,
                                 fontSize = 14.sp,
-                                fontWeight = if (l == game.level) FontWeight.Bold else FontWeight.Normal
+                                fontWeight = if (l == game.level) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.width(44.dp)
                             )
-                            if (l.tier.isNotEmpty()) {
-                                Spacer(Modifier.width(6.dp))
-                                Text(l.tier, color = Ink.muted, fontSize = 10.sp)
+                            Spacer(Modifier.width(6.dp))
+                            Column {
+                                Text(
+                                    l.blurb,
+                                    color = if (l == game.level) Ink.cream else Ink.muted,
+                                    fontSize = 10.sp,
+                                    maxLines = 2
+                                )
+                                Text(
+                                    if (l.multiPv > 1) "후보 ${l.multiPv} · ${l.oddsLabel} · ${l.searchLabel}"
+                                    else "풀파워 · ${l.searchLabel}",
+                                    color = Ink.muted.copy(alpha = 0.75f),
+                                    fontSize = 9.sp,
+                                    maxLines = 1
+                                )
                             }
                         }
                     },
@@ -499,14 +515,14 @@ private fun LevelDropdown(game: GameController) {
 }
 
 private fun levelCaption(level: Level): String {
-    val strength = when {
-        level.skill <= 2 -> "아주 쉽게"
-        level.skill <= 6 -> "쉽게"
-        level.skill <= 11 -> "보통"
-        level.skill <= 15 -> "어렵게"
+    val strength = when (level.skill) {
+        in 0..2 -> "아주 쉽게"
+        in 3..6 -> "쉽게"
+        in 7..11 -> "보통"
+        in 12..15 -> "어렵게"
         else -> "아주 어렵게"
     }
-    return "지금: ${level.label} · $strength · 생각 ${level.movetimeMs / 100 / 10.0}초"
+    return "지금: ${level.label} · $strength · ${level.oddsLabel} · ${level.searchLabel}"
 }
 
 /* ------------------------------------------------------------ 시간 */

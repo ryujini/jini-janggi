@@ -1,7 +1,7 @@
 지니장기 (jini-janggi)
 Copyright (C) 2026 류지니
 
-이 프로그램은 자유 소프트웨어입니다: GNU 일반 공중 사용 허가서 버전 3
+이 프로그램은 자유 소프트웨어입니다: GNU 일반 공중 사용 허가 버전 3
 (GNU General Public License v3)의 조건에 따라 재배포하거나 수정할 수 있습니다.
 전문은 LICENSE 파일을 보세요.
 
@@ -13,10 +13,43 @@ Copyright (C) 2026 류지니
   https://github.com/fairy-stockfish/Fairy-Stockfish
   원본: engine/Fairy-Stockfish/ (커밋 52838835f7234e29fb48fd88eb39fb3c7e46fcfa)
 
-이 앱의 효과음과 배경음악, 앱 아이콘은 외부 저작물을 쓰지 않고
-저장소의 tools/audio_gen.py, tools/icon_gen.py 로 직접 합성·생성했습니다.
+------------------------------------------------------------------
+효과음 (자체 합성 — 외부 음원 없음)
+------------------------------------------------------------------
+저장소의 tools/audio_gen.py 로 직접 합성했습니다. 저작권 있는 샘플을 쓰지 않았습니다.
 
-  효과음   : 나무 장기알 타격음 4종 (자체 합성)
-  배경음악 : 바흐 G선상의 아리아, 사티 짐노페디 1번, 파헬벨 캐논
-             (작곡자 사후 70년 경과 · 퍼블릭 도메인 악곡을 직접 합성)
-  아이콘   : 붉은 한(漢) 팔각 장기알 (자체 제작)
+  piece_1~4      원목판 위에 두꺼운 나무·상아 장기알을 내려놓는 소리
+                 (접촉 클릭 + 나무 몸통 공명 + 상아 울림 + 판 저음 + 짧은 방 반사)
+  piece_capture  알 두 개가 부딪히는 '짝'
+  piece_pick     알을 집어 드는 소리
+  check, win, lose, tick  장군·승리·패배·초읽기
+
+------------------------------------------------------------------
+배경음악 (퍼블릭 도메인 실제 연주 녹음)
+------------------------------------------------------------------
+합성음 대신 Wikimedia Commons 에 올라온 퍼블릭 도메인 연주를 내려받아
+tools/fetch_bgm.py 로 1~2분으로 다듬고 음량을 정규화해 Ogg Vorbis 로 넣었습니다.
+(각 파일의 라이선스는 Wikimedia Commons 파일 문서에 License: Public domain 으로 표시되어 있습니다.)
+
+1) 에릭 사티 — 짐노페디 1번 (Gymnopédies, la 1ère. lent et douloureux)
+   연주: Robin Alciatore (2008, Musopen)
+   원본: https://commons.wikimedia.org/wiki/File:Erik_Satie_-_gymnopedies_-_la_1_ere._lent_et_douloureux.ogg
+   라이선스: Public domain
+   앱 파일: res/raw/bgm_gymnopedie.ogg (0:00~1:55)
+
+2) 클로드 드뷔시 — 달빛 (Clair de lune, Suite bergamasque)
+   연주: Laurens Goedhart (2011)
+   원본: https://commons.wikimedia.org/wiki/File:Clair_de_lune_(Claude_Debussy)_Suite_bergamasque.ogg
+   라이선스: Public domain
+   앱 파일: res/raw/bgm_clair_de_lune.ogg (0:20~2:10)
+
+3) 요한 제바스티안 바흐 — G선상의 아리아 (관현악 모음곡 3번 BWV 1068 중 Air)
+   연주: United States Air Force Band, Air Force Strings (2000)
+   원본: https://commons.wikimedia.org/wiki/File:Air_-_Air_Force_Strings_-_United_States_Air_Force_Band.mp3
+   라이선스: Public domain (미국 정부 저작물)
+   앱 파일: res/raw/bgm_bach_air.ogg (0:00~1:50)
+
+------------------------------------------------------------------
+아이콘
+------------------------------------------------------------------
+tools/icon_gen.py 로 직접 그린 붉은 한(漢) 팔각 장기알입니다.

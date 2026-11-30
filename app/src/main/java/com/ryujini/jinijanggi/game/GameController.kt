@@ -193,6 +193,9 @@ class GameController(context: Context) {
 
     private val history = ArrayList<StoredSnapshot>()
     private val moves = ArrayList<Move>()
+
+    /** 같은 판면의 반복(연속 장군 금지·3회 동수 무승부)을 세는 곳. */
+    private val repetition = RepetitionState()
     private var engine: UciEngine? = null
     private val engineLock = Mutex()
     private var engineAttempted = false
@@ -250,6 +253,7 @@ class GameController(context: Context) {
         choClock = PlayerClock.fresh(timeControl)
         hanClock = PlayerClock.fresh(timeControl)
         lastTickSecond = mapOf(Side.CHO to -1, Side.HAN to -1)
+        repetition.reset(board, turn)
         clearSaved()
         startClock()
         scope.launch { getEngine() }
@@ -288,6 +292,8 @@ class GameController(context: Context) {
         history.addAll(g.history)
         moves.clear()
         moves.addAll(g.moves)
+        // 수순을 처음부터 다시 두어 판면 반복 상태를 되살립니다.
+        repetition.replay(Board.initial(myCharim, aiCharim), g.moves)
         selected = null
         legalTargets = emptyList()
         hint = null
@@ -321,6 +327,13 @@ class GameController(context: Context) {
         if (chosen != null) {
             val target = legalTargets.firstOrNull { it.tx == x && it.ty == y }
             if (target != null) {
+                // 연속 장군으로 같은 판면을 3회 반복시키는 수는 둘 수 없습니다.
+                if (repetition.isForbidden(board, mySide, target)) {
+                    selected = null
+                    legalTargets = emptyList()
+                    notice = FORBID_REPEAT_NOTICE
+                    return
+                }
                 playMove(target, mySide)
                 return
             }
@@ -379,6 +392,7 @@ class GameController(context: Context) {
         anim = null
         // 되돌린 자리 이후의 수를 기록에서도 지웁니다(무르기 여러 번 해도 어긋나지 않게).
         while (moves.size > history.size) moves.removeAt(moves.size - 1)
+        repetition.trim(moves.size)
         notice = "무르기 했습니다"
         inGame = true
         startClock()
@@ -441,6 +455,12 @@ class GameController(context: Context) {
     /* ---------- 수 두기 ---------- */
 
     private fun playMove(m: Move, side: Side) {
+        if (!m.isPass && repetition.isForbidden(board, side, m)) {
+            selected = null
+            legalTargets = emptyList()
+            notice = FORBID_REPEAT_NOTICE
+            return
+        }
         val victim = board.at(m.tx, m.ty)
         history.add(StoredSnapshot(board, turn, lastMove, passStreak, choCaptured, hanCaptured))
         val mover = board.at(m.fx, m.fy)
@@ -460,6 +480,7 @@ class GameController(context: Context) {
         hint = null
         notice = ""
         turn = side.other
+        repetition.record(board, turn, side)
         resetByoyomi(side)
         // 알이 미끄러져 도착한 뒤에 소리가 나도록 살짝 늦춥니다.
         animSeq += 1
@@ -493,6 +514,7 @@ class GameController(context: Context) {
         legalTargets = emptyList()
         hint = null
         turn = side.other
+        repetition.record(board, turn, side)
         resetByoyomi(side)
         SoundFx.pick(soundOn)
         haptic?.invoke()
@@ -536,6 +558,19 @@ class GameController(context: Context) {
                     turn.other,
                     "${turn.other.korean} 승",
                     "외통수입니다."
+                )
+            )
+            return true
+        }
+        // 장군이 아닌 3회 동수 반복 — 빅장과 같이 무승부로 대국을 마칩니다.
+        if (repetition.isThirdRepetition(board, turn)) {
+            val checking = Rules.inCheck(board, turn)
+            endGame(
+                GameStatus.draw(
+                    EndKind.REPETITION,
+                    "무승부",
+                    if (checking) "같은 판면이 3회 반복되고 장군이 이어져 무승부입니다."
+                    else "같은 판면(기물 배치·차례)이 3회 반복되어 무승부입니다."
                 )
             )
             return true
@@ -691,20 +726,33 @@ class GameController(context: Context) {
         scope.launch {
             val e = getEngine()
             var move: Move? = null
+            // 불필요하게 판면을 반복시키는 수는 AI 도 피합니다.
+            val avoid: (Move) -> Boolean = { repetition.wouldRepeat(snapshot, side, it) }
             if (e != null) {
                 val fen = Fen.of(snapshot, side)
-                val best = withContext(Dispatchers.IO) {
+                val lines = withContext(Dispatchers.IO) {
                     engineLock.withLock {
-                        e.bestMove(fen, level.movetimeMs, level.skill, level.limitStrength, level.elo)
+                        e.search(
+                            fen = fen,
+                            skill = level.skill,
+                            multiPv = level.multiPv,
+                            nodes = level.nodes,
+                            movetimeMs = level.movetimeMs
+                        )
                     }
                 }
-                val parsed = best?.let { parseEngineMove(it) }
-                if (parsed != null && (parsed.isPass || isLegal(snapshot, side, parsed))) move = parsed
+                val candidates = lines.mapNotNull { parseEngineMove(it.move) }
+                    .filter { it.isPass || isLegal(snapshot, side, it) }
+                    .distinctBy { it.uci() }
+                val usable = candidates.filterNot { avoid(it) }
+                move = level.pick(if (usable.isNotEmpty()) usable else candidates)
             }
             if (gen != generation) return@launch
             var chosen = move
             if (chosen == null) {
-                chosen = withContext(Dispatchers.Default) { FallbackAi.choose(snapshot, side, level) }
+                chosen = withContext(Dispatchers.Default) {
+                    FallbackAi.choose(snapshot, side, level, avoid = avoid)
+                }
             }
             if (gen != generation) return@launch
             thinking = false
@@ -848,6 +896,9 @@ class GameController(context: Context) {
     }
 
     companion object {
+        /** 연속 장군으로 판면을 3회 반복시키려 할 때 보여 주는 안내. */
+        const val FORBID_REPEAT_NOTICE = "연속 장군 반복은 둘 수 없습니다"
+
         private const val KEY_SAVED = "savedGame"
         private const val KEY_HISTORY = "gameHistory"
         private const val CLOCK_TICK_MS = 100L
