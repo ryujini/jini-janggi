@@ -50,7 +50,7 @@ import java.io.File
 /**
  * 판·알 렌더링 미리보기를 실제 Compose 로 그려 PNG 로 남깁니다.
  *
- * 결과 파일: app/build/preview/jini-janggi-board-v1.0.4-preview.png
+ * 결과 파일: app/build/preview/jini-janggi-board-v1.0.5-preview.png
  * (참고 사진과 같은 원목 판·팔각 알, 선택한 알의 파란 발광, 이동 가능 칸의 붉은 [ ] 브래킷,
  *  마지막 둔 수의 굵은 검은 팔각 테두리, 커진 잡은 알을 한 화면에 담습니다.)
  */
@@ -115,7 +115,7 @@ class BoardPreviewTest {
                 ) {
                     Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
                         Text(
-                            "지니장기 v1.0.4 — 판·알 미리보기",
+                            "지니장기 v1.0.5 — 판·알 미리보기",
                             modifier = Modifier.fillMaxWidth(),
                             textAlign = TextAlign.Center,
                             fontFamily = FontFamily.Serif,
@@ -164,7 +164,7 @@ class BoardPreviewTest {
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "선택한 알 = 파란 발광 · 갈 수 있는 칸 = 붉은 [ ] · 마지막 둔 수 = 굵은 검은 팔각 테",
+                            "선택한 알 = 파란 발광 · 갈 수 있는 칸 = 주황-붉은 4모서리 브래킷 · 마지막 둔 수 = 은은한 원형 후광",
                             modifier = Modifier.fillMaxWidth(),
                             textAlign = TextAlign.Center,
                             fontSize = 11.sp,
@@ -192,7 +192,7 @@ class BoardPreviewTest {
         view.draw(Canvas(image))
         val out = File("build/preview")
         out.mkdirs()
-        val file = File(out, "jini-janggi-board-v1.0.4-preview.png")
+        val file = File(out, "jini-janggi-board-v1.0.5-preview.png")
         file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
         println("PREVIEW " + file.absolutePath + " " + image.width + "x" + image.height)
         assertTrue("미리보기 파일이 만들어져야 합니다", file.isFile && file.length() > 10_000)

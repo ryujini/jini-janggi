@@ -904,6 +904,6 @@ class GameController(context: Context) {
         private const val CLOCK_TICK_MS = 100L
 
         /** 알이 출발 칸에서 도착 칸으로 미끄러지는 시간(ms). */
-        const val ANIM_MS = 200L
+        const val ANIM_MS = 170L
     }
 }

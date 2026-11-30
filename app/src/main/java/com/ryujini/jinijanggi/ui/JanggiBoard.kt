@@ -104,8 +104,8 @@ fun JanggiBoardView(
     val targetIndexes = targets.map { Rules.index(it.tx, it.ty) }.toSet()
     val checkIndex = checkSide?.let { board.kingSquare(it) } ?: -1
     val onDark = boardStyle.face[1].luminance() < 0.42f
-    // 이동 가능한 빈 칸은 붉은 [ ] 모서리 브래킷, 잡을 수 있는 알은 붉은 링.
-    val targetColor = if (onDark) Color(0xFFFF6B5E) else Color(0xFFC4241C)
+    // 이동 가능한 빈 칸은 작은 주황-붉은 4모서리 브래킷, 잡을 수 있는 알은 얇은 링.
+    val targetColor = if (onDark) Color(0xFFFF8F4D) else Color(0xFFE2551B)
     val pickColor = targetColor
 
     Canvas(
@@ -169,7 +169,7 @@ fun JanggiBoardView(
             val to = geo.point(anim.move.tx, anim.move.ty, userSide)
             val pos = Offset(
                 from.x + (to.x - from.x) * t,
-                from.y + (to.y - from.y) * t - kotlin.math.sin(Math.PI * t).toFloat() * geo.cell * 0.13f
+                from.y + (to.y - from.y) * t - kotlin.math.sin(Math.PI * t).toFloat() * geo.cell * 0.09f
             )
             if (anim.captured != null) {
                 drawPiece(geo, anim.captured, to, geo.cell, pieceStyle, sprites, alpha = (1f - t) * 0.7f)
@@ -177,8 +177,7 @@ fun JanggiBoardView(
             drawPiece(geo, anim.piece, pos, geo.cell, pieceStyle, sprites)
         }
 
-        // 직전 수 — 마지막으로 둔 알 둘레에 굵은 검은 팔각 테두리
-        drawLastMoveOver(geo, board, boardStyle, lastMove, userSide)
+        // 직전 수 표시는 알 뒤쪽의 은은한 원형 후광으로만 남깁니다(굵은 테 없음).
 
         // 장군 표시
         if (checkIndex >= 0) {
@@ -397,114 +396,80 @@ private fun DrawScope.drawFlowerDots(geo: Geo, style: BoardStyle) {
 /* ---------------- 직전 수 표시 ---------------- */
 
 private val lastGold = Color(0xFFFFC95E)
+private val glowWhite = Color(0xFFFFF6E0)
 
+/**
+ * 마지막으로 둔 알의 표시.
+ * 굵은 팔각 테두리 대신, 알 **뒤쪽**에 은은한 하얀·금빛 원형 후광을 퍼뜨립니다.
+ * - 도착 칸: 알보다 큰 부드러운 빛무리 + 아주 가느다란 금빛 링(윤곽)
+ * - 출발 칸: 작고 옅은 점 하나
+ */
 private fun DrawScope.drawLastMoveUnder(geo: Geo, style: BoardStyle, m: Move?, userSide: Side) {
     if (m == null || m.isPass) return
     val from = geo.point(m.fx, m.fy, userSide)
     val to = geo.point(m.tx, m.ty, userSide)
-    if (style.photo) {
-        // 사진 모양 판에서는 알 밑의 금빛 빛무리를 걷어 내고 검은 테를 알 위에 그립니다.
-        drawCircle(Color(0xFF111111).copy(alpha = 0.10f), geo.cell * 0.50f, to)
-        return
-    }
-    // 출발지: 은은한 원판 + 점
-    drawCircle(lastGold.copy(alpha = 0.22f), geo.cell * 0.42f, from)
-    // 도착지: 알 밑에서 새어 나오는 빛
+
+    // 1) 넓게 퍼지는 후광 — 하얀 빛에서 금빛으로
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(lastGold.copy(alpha = 0.55f), lastGold.copy(alpha = 0.0f)),
+            colors = listOf(
+                glowWhite.copy(alpha = if (style.photo) 0.80f else 0.62f),
+                lastGold.copy(alpha = 0.50f),
+                lastGold.copy(alpha = 0.16f),
+                Color(0x00000000)
+            ),
             center = to,
-            radius = geo.cell * 0.72f
+            radius = geo.cell * 0.92f
         ),
-        radius = geo.cell * 0.72f,
+        radius = geo.cell * 0.92f,
         center = to
     )
+    // 2) 알 바로 뒤의 밝은 중심
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.34f),
+                Color.White.copy(alpha = 0.10f),
+                Color(0x00000000)
+            ),
+            center = to,
+            radius = geo.cell * 0.58f
+        ),
+        radius = geo.cell * 0.58f,
+        center = to
+    )
+    // 3) 후광의 윤곽 — 아주 가느다란 금빛 링
+    drawCircle(
+        lastGold.copy(alpha = 0.60f),
+        geo.cell * 0.548f,
+        to,
+        style = Stroke(geo.cell * 0.019f)
+    )
+    // 4) 출발 칸 — 작고 옅은 점
+    drawCircle(lastGold.copy(alpha = 0.32f), geo.cell * 0.10f, from)
 }
+
 
 /**
- * 직전 수 표시.
- * 알 밝은 판(기본)에서는 마지막으로 둔 알 둘레를 선명하고 굵은 검은 팔각 테두리로 감싸
- * 한눈에 띄게 하고, 알이 어두운 판에서는 같은 테를 흰빛으로 그립니다.
+ * 이동 가능한 빈 칸 표시 — 작고 깔끔한 주황-붉은 4모서리 브래킷.
+ * 예전의 크고 투박한 괄호보다 짧고 얇게 그려, 판 위에서 표시만 조용히 도드라집니다.
  */
-private fun DrawScope.drawLastMoveOver(geo: Geo, board: Board, style: BoardStyle, m: Move?, userSide: Side) {
-    if (m == null || m.isPass) return
-    val from = geo.point(m.fx, m.fy, userSide)
-    val to = geo.point(m.tx, m.ty, userSide)
-
-    val darkBoard = style.face.firstOrNull()?.luminance()?.let { it < 0.45f } ?: false
-    val ink = if (darkBoard) Color(0xFFF4F6F8) else Color(0xFF111111)
-
-    if (style.photo) {
-        val pieceAt = board.at(m.tx, m.ty)
-        val scale = pieceAt?.let { pieceScale(it.kind) } ?: 0.9f
-        val r = geo.cell * 0.5f * scale
-        // 굵은 팔각 테 — 알 가장자리 바로 바깥을 감셉니다.
-        drawPath(
-            octagon(to, r * 1.06f),
-            ink.copy(alpha = 0.96f),
-            style = Stroke(width = geo.cell * 0.055f)
-        )
-        // 안쪽에 한 줄 더 었어 밝은 알 위에서도 또렷하게
-        drawPath(
-            octagon(to, r * 1.16f),
-            ink.copy(alpha = 0.30f),
-            style = Stroke(width = geo.cell * 0.012f)
-        )
-        // 출발지 — 작은 검은 링과 점
-        drawCircle(ink.copy(alpha = 0.55f), geo.cell * 0.20f, from, style = Stroke(geo.cell * 0.028f))
-        drawCircle(ink.copy(alpha = 0.55f), geo.cell * 0.058f, from)
-        return
-    }
-
-    // 출발지: 굵은 링 + 가운데 점 (빈 칸이라도 한눈에 보이게)
-    drawCircle(lastGold.copy(alpha = 0.95f), geo.cell * 0.19f, from, style = Stroke(geo.cell * 0.055f))
-    drawCircle(lastGold, geo.cell * 0.07f, from)
-    drawCircle(Color(0xFFF3E0B5).copy(alpha = 0.9f), geo.cell * 0.19f, from, style = Stroke(geo.cell * 0.018f))
-
-    // 도착지: 이중 링 + 네 모서리 표시
-    drawCircle(lastGold.copy(alpha = 0.95f), geo.cell * 0.50f, to, style = Stroke(geo.cell * 0.065f))
-    drawCircle(Color(0xFFFFF3D6).copy(alpha = 0.85f), geo.cell * 0.44f, to, style = Stroke(geo.cell * 0.018f))
-
-    val d = geo.cell * 0.63f
-    val arm = geo.cell * 0.16f
-    val w = geo.cell * 0.05f
-    for (sx in intArrayOf(-1, 1)) for (sy in intArrayOf(-1, 1)) {
-        val cx = to.x + sx * d
-        val cy = to.y + sy * d
-        drawLine(
-            lastGold.copy(alpha = 0.9f),
-            Offset(cx - sx * arm, cy),
-            Offset(cx, cy),
-            w,
-            cap = StrokeCap.Round
-        )
-        drawLine(
-            lastGold.copy(alpha = 0.9f),
-            Offset(cx, cy),
-            Offset(cx, cy - sy * arm),
-            w,
-            cap = StrokeCap.Round
-        )
-    }
-}
-
-/** 이동 가능한 빈 칸에 붉은 [ ] 모서리 브래킷을 그립니다. */
 private fun DrawScope.drawTargetBrackets(c: Offset, cell: Float, color: Color) {
-    val d = cell * 0.40f
-    val arm = cell * 0.19f
-    val w = cell * 0.052f
+    val d = cell * 0.315f      // 모서리까지의 거리 — 알보다 작게
+    val arm = cell * 0.140f    // 브래킷 한쪽 길이
+    val w = cell * 0.031f      // 선 굵기
     for (sx in intArrayOf(-1, 1)) for (sy in intArrayOf(-1, 1)) {
         val cx = c.x + sx * d
         val cy = c.y + sy * d
         drawLine(
-            color.copy(alpha = 0.95f),
+            color.copy(alpha = 0.92f),
             Offset(cx - sx * arm, cy),
             Offset(cx, cy),
             w,
             cap = StrokeCap.Round
         )
         drawLine(
-            color.copy(alpha = 0.95f),
+            color.copy(alpha = 0.92f),
             Offset(cx, cy),
             Offset(cx, cy - sy * arm),
             w,
@@ -597,8 +562,8 @@ private fun DrawScope.drawPieces(
         val y = Rules.yOf(i)
         if (board.at(x, y) != null) {
             val p = geo.point(x, y, userSide)
-            drawCircle(pickColor.copy(alpha = 0.90f), geo.cell * 0.55f, p, style = Stroke(geo.cell * 0.055f))
-            drawCircle(Color.White.copy(alpha = 0.35f), geo.cell * 0.49f, p, style = Stroke(geo.cell * 0.016f))
+            drawCircle(pickColor.copy(alpha = 0.88f), geo.cell * 0.47f, p, style = Stroke(geo.cell * 0.038f))
+            drawCircle(Color.White.copy(alpha = 0.30f), geo.cell * 0.42f, p, style = Stroke(geo.cell * 0.013f))
         }
     }
 }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -31,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,10 +72,14 @@ fun StartScreen(
     game: GameController,
     onStart: () -> Unit,
     onResume: () -> Unit,
-    onHistory: () -> Unit
+    onHistory: () -> Unit,
+    onScrollState: (ScrollState) -> Unit = {}
 ) {
     var showInfo by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    // 화면에 다 들어오면 maxValue 가 0 — 미리보기 테스트가 스크롤 필요 여부를 확인합니다.
+    SideEffect { onScrollState(scroll) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         GlassBackground()
@@ -83,13 +89,13 @@ fun StartScreen(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp)
-                    .padding(top = 10.dp, bottom = 16.dp),
+                    .verticalScroll(scroll)
+                    .padding(horizontal = 12.dp)
+                    .padding(top = 2.dp, bottom = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 HomeHeader()
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(6.dp))
 
                 GlassCard {
                     SectionTitle("진영")
@@ -103,58 +109,61 @@ fun StartScreen(
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(5.dp))
                 GlassCard {
                     SectionTitle("내 차림")
                     CharimGrid(game.myCharim) { game.selectMyCharim(it) }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(5.dp))
                 GlassCard {
                     SectionTitle("AI 차림")
                     CharimGrid(game.aiCharim) { game.selectAiCharim(it) }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(5.dp))
                 GlassCard {
                     SectionTitle("AI 급수")
                     LevelDropdown(game)
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         levelCaption(game.level),
                         color = Ink.muted,
-                        fontSize = 11.sp
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        maxLines = 1
                     )
-                    Spacer(Modifier.height(2.dp))
                     Text(
                         game.level.blurb,
                         color = Ink.gold.copy(alpha = 0.85f),
-                        fontSize = 11.sp
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        maxLines = 1
                     )
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(5.dp))
                 GlassCard {
                     SectionTitle("대국 시간")
                     TimeControlGrid(game)
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(
                         onClick = { showInfo = true },
                         contentPadding = PaddingValues(horizontal = 8.dp),
-                        modifier = Modifier.height(34.dp)
+                        modifier = Modifier.height(28.dp)
                     ) {
-                        Text("규칙 · 정보", color = Ink.muted, fontSize = 12.sp)
+                        Text("규칙 · 정보", color = Ink.muted, fontSize = 12.sp, lineHeight = 13.sp)
                     }
-                    Text("·", color = Ink.muted.copy(alpha = 0.6f), fontSize = 12.sp)
+                    Text("·", color = Ink.muted.copy(alpha = 0.6f), fontSize = 12.sp, lineHeight = 13.sp)
                     TextButton(
                         onClick = { showSettings = true },
                         contentPadding = PaddingValues(horizontal = 8.dp),
-                        modifier = Modifier.height(34.dp)
+                        modifier = Modifier.height(28.dp)
                     ) {
-                        Text("보기 설정", color = Ink.muted, fontSize = 12.sp)
+                        Text("보기 설정", color = Ink.muted, fontSize = 12.sp, lineHeight = 13.sp)
                     }
                 }
             }
@@ -243,7 +252,7 @@ private fun GlassCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(18.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -262,7 +271,7 @@ private fun GlassCard(
                 ),
                 shape
             )
-            .padding(13.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) { content() }
     }
@@ -274,19 +283,21 @@ private fun GlassCard(
 private fun HomeHeader() {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         PieceRow()
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(2.dp))
         Text(
             text = "지니장기",
             fontFamily = FontFamily.Serif,
             fontWeight = FontWeight.Bold,
-            fontSize = 30.sp,
+            fontSize = 24.sp,
+            lineHeight = 27.sp,
             letterSpacing = 2.sp,
             color = Ink.cream
         )
         Text(
             text = "한국 장기 · Fairy-Stockfish",
             color = Ink.muted,
-            fontSize = 11.sp,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
             letterSpacing = 0.6.sp
         )
     }
@@ -295,25 +306,29 @@ private fun HomeHeader() {
 @Composable
 private fun PieceRow() {
     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-        MiniPiece(Kind.GENERAL, 30.dp, Side.CHO)
-        MiniPiece(Kind.GENERAL, 30.dp, Side.HAN)
-        MiniPiece(Kind.CHARIOT, 25.dp, Side.CHO)
-        MiniPiece(Kind.CANNON, 25.dp, Side.HAN)
-        MiniPiece(Kind.HORSE, 25.dp, Side.CHO)
-        MiniPiece(Kind.ELEPHANT, 25.dp, Side.HAN)
-        MiniPiece(Kind.SOLDIER, 22.dp, Side.CHO)
-        MiniPiece(Kind.SOLDIER, 22.dp, Side.HAN)
+        MiniPiece(Kind.GENERAL, 24.dp, Side.CHO)
+        MiniPiece(Kind.GENERAL, 24.dp, Side.HAN)
+        MiniPiece(Kind.CHARIOT, 20.dp, Side.CHO)
+        MiniPiece(Kind.CANNON, 20.dp, Side.HAN)
+        MiniPiece(Kind.HORSE, 20.dp, Side.CHO)
+        MiniPiece(Kind.ELEPHANT, 20.dp, Side.HAN)
+        MiniPiece(Kind.SOLDIER, 18.dp, Side.CHO)
+        MiniPiece(Kind.SOLDIER, 18.dp, Side.HAN)
     }
 }
 
 /* ------------------------------------------------------------ 차림 */
 
-/** 차림 4가지 — 두 개씩 두 줄. 실제 팔각 장기알(車·馬·象)로 배치를 보여 줍니다. */
+/**
+ * 차림 4가지 — 두 개씩 두 줄.
+ * 글자는 모두 걷어 내고, 실제 팔각 장기알 馬·象 네 개만 크게 가운데에 보여 줍니다.
+ * (고른 차림은 금빛 테두리·배경으로 표시합니다.)
+ */
 @Composable
 private fun CharimGrid(selected: Charim, onPick: (Charim) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Charim.values().toList().chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 pair.forEach { c ->
                     CharimCard(c, c == selected, Modifier.weight(1f)) { onPick(c) }
                 }
@@ -330,9 +345,10 @@ private fun CharimCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(14.dp)
-    Column(
+    val shape = RoundedCornerShape(13.dp)
+    Box(
         modifier = modifier
+            .heightIn(min = 46.dp)
             .clip(shape)
             .background(
                 if (selected) Color(0x33D9B56E) else Color(0x14FFFFFF)
@@ -343,37 +359,22 @@ private fun CharimCard(
                 shape
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 4.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
     ) {
-        // 馬 象  象 馬 — 차림은 양쪽 馬·象 네 알의 자리만 보여 줍니다(車는 빼고 더 크게).
+        // 馬 象  象 馬 — 글자 없이 알 네 개의 자리만. 車는 빼고 크게.
         Row(
-            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            MiniPiece(c.at(1) ?: Kind.HORSE, 27.dp, Side.CHO)
-            Spacer(Modifier.width(3.dp))
-            MiniPiece(c.at(2) ?: Kind.ELEPHANT, 27.dp, Side.CHO)
-            Spacer(Modifier.width(9.dp))
-            MiniPiece(c.at(6) ?: Kind.ELEPHANT, 27.dp, Side.CHO)
-            Spacer(Modifier.width(3.dp))
-            MiniPiece(c.at(7) ?: Kind.HORSE, 27.dp, Side.CHO)
+            MiniPiece(c.at(1) ?: Kind.HORSE, 31.dp, Side.CHO)
+            Spacer(Modifier.width(2.dp))
+            MiniPiece(c.at(2) ?: Kind.ELEPHANT, 31.dp, Side.CHO)
+            Spacer(Modifier.width(8.dp))
+            MiniPiece(c.at(6) ?: Kind.ELEPHANT, 31.dp, Side.CHO)
+            Spacer(Modifier.width(2.dp))
+            MiniPiece(c.at(7) ?: Kind.HORSE, 31.dp, Side.CHO)
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            c.label,
-            fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) Ink.cream else Ink.muted,
-            maxLines = 1
-        )
-        Text(
-            c.note,
-            fontSize = 9.sp,
-            color = if (selected) Ink.gold else Ink.muted.copy(alpha = 0.7f),
-            maxLines = 1
-        )
     }
 }
 
@@ -450,23 +451,25 @@ private fun LevelDropdown(game: GameController) {
                 .background(Color(0x1FFFFFFF))
                 .border(1.dp, Color(0x33FFFFFF), shape)
                 .clickable { expanded = true }
-                .padding(horizontal = 14.dp, vertical = 11.dp),
+                .padding(horizontal = 12.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
                     game.level.label,
                     color = Ink.cream,
-                    fontSize = 15.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     "18급부터 9단까지 27단계",
                     color = Ink.muted,
-                    fontSize = 10.sp
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp
                 )
             }
-            Text("▾", color = Ink.gold, fontSize = 16.sp)
+            Text("▾", color = Ink.gold, fontSize = 16.sp, lineHeight = 18.sp)
         }
         DropdownMenu(
             expanded = expanded,
@@ -483,6 +486,7 @@ private fun LevelDropdown(game: GameController) {
                                 l.label,
                                 color = if (l == game.level) Ink.gold else Ink.cream,
                                 fontSize = 14.sp,
+                                lineHeight = 16.sp,
                                 fontWeight = if (l == game.level) FontWeight.Bold else FontWeight.Normal,
                                 modifier = Modifier.width(44.dp)
                             )
@@ -492,6 +496,7 @@ private fun LevelDropdown(game: GameController) {
                                     l.blurb,
                                     color = if (l == game.level) Ink.cream else Ink.muted,
                                     fontSize = 10.sp,
+                                    lineHeight = 12.sp,
                                     maxLines = 2
                                 )
                                 Text(
@@ -499,6 +504,7 @@ private fun LevelDropdown(game: GameController) {
                                     else "풀파워 · ${l.searchLabel}",
                                     color = Ink.muted.copy(alpha = 0.75f),
                                     fontSize = 9.sp,
+                                    lineHeight = 11.sp,
                                     maxLines = 1
                                 )
                             }
@@ -529,25 +535,30 @@ private fun levelCaption(level: Level): String {
 
 @Composable
 private fun TimeControlGrid(game: GameController) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        TimeControl.OPTIONS.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                pair.forEach { tc ->
-                    TimeChip(tc, game.timeControl.id == tc.id, Modifier.weight(1f)) {
-                        game.selectTimeControl(tc)
-                    }
-                }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+    // 네 가지를 한 줄에 — 화면을 아끼고 한눈에 고르게
+    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        TimeControl.OPTIONS.forEach { tc ->
+            TimeChip(tc, game.timeControl.id == tc.id, Modifier.weight(1f)) {
+                game.selectTimeControl(tc)
             }
         }
     }
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "3·5·10분은 초읽기 30초 3회",
+        color = Ink.muted.copy(alpha = 0.8f),
+        fontSize = 9.sp,
+        lineHeight = 11.sp,
+        maxLines = 1
+    )
 }
 
 @Composable
 private fun TimeChip(tc: TimeControl, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
-    Column(
+    val shape = RoundedCornerShape(12.dp)
+    Box(
         modifier = modifier
+            .height(38.dp)
             .clip(shape)
             .background(if (selected) Color(0x33D9B56E) else Color(0x14FFFFFF))
             .border(
@@ -555,19 +566,15 @@ private fun TimeChip(tc: TimeControl, selected: Boolean, modifier: Modifier = Mo
                 if (selected) Ink.gold else Color(0x26FFFFFF),
                 shape
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 9.dp)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             tc.label,
             color = if (selected) Ink.cream else Ink.muted,
-            fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-        )
-        Text(
-            tc.note,
-            color = if (selected) Ink.gold else Ink.muted.copy(alpha = 0.7f),
-            fontSize = 9.sp,
+            fontSize = 12.5.sp,
+            lineHeight = 14.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1
         )
     }
@@ -593,50 +600,51 @@ private fun BottomActionBar(
             )
             .border(BorderStroke(1.dp, Color(0x1FFFFFFF)))
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 5.dp)
     ) {
         Button(
             onClick = onStart,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp),
-            shape = RoundedCornerShape(16.dp),
+                .height(48.dp),
+            shape = RoundedCornerShape(15.dp),
             contentPadding = PaddingValues(0.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = Ink.gold,
                 contentColor = Color(0xFF211809)
             )
         ) {
-            Text("대국 시작", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("대국 시작", fontSize = 18.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (hasSaved) {
                 OutlinedButton(
                     onClick = onResume,
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp),
-                    shape = RoundedCornerShape(13.dp),
+                        .height(40.dp),
+                    shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.4.dp, Ink.gold.copy(alpha = 0.8f)),
                     contentPadding = PaddingValues(0.dp)
                 ) {
-                    Text("이어하기", color = Ink.gold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("이어하기", color = Ink.gold, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
             OutlinedButton(
                 onClick = onHistory,
                 modifier = Modifier
-                    .weight(if (hasSaved) 1f else 1f)
-                    .height(44.dp),
-                shape = RoundedCornerShape(13.dp),
+                    .weight(1f)
+                    .height(40.dp),
+                shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, Color(0x4DFFFFFF)),
                 contentPadding = PaddingValues(0.dp)
             ) {
                 Text(
                     if (historyCount > 0) "대국이력 ($historyCount)" else "대국이력",
                     color = Ink.cream,
-                    fontSize = 14.sp
+                    fontSize = 14.sp,
+                    lineHeight = 16.sp
                 )
             }
         }
@@ -651,10 +659,11 @@ private fun SectionTitle(title: String) {
         text = title,
         color = Ink.gold,
         fontSize = 12.sp,
+        lineHeight = 13.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.8.sp
     )
-    Spacer(Modifier.height(7.dp))
+    Spacer(Modifier.height(3.dp))
 }
 
 @Composable
@@ -669,7 +678,7 @@ private fun SideChip(
     val shape = RoundedCornerShape(14.dp)
     Surface(
         modifier = modifier
-            .height(42.dp)
+            .height(36.dp)
             .clip(shape)
             .clickable(onClick = onClick),
         shape = shape,
@@ -689,10 +698,11 @@ private fun SideChip(
                 fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.Bold,
                 fontSize = 21.sp,
+                lineHeight = 23.sp,
                 color = if (side == Side.CHO) Color(0xFF7FB2F0) else Color(0xFFE88B84)
             )
             Spacer(Modifier.width(6.dp))
-            Text(sub, color = Ink.muted, fontSize = 10.sp, maxLines = 1)
+            Text(sub, color = Ink.muted, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
         }
     }
 }
