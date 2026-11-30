@@ -9,7 +9,6 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "1.0.5"
   NDK_VERSION: "26.1.10909125"
 
 jobs:
@@ -18,6 +17,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Read APP_VERSION from Gradle
+        run: |
+          VER=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "APP_VERSION=$VER" >> "$GITHUB_ENV"
+          echo "Detected APP_VERSION=$VER"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -41,8 +46,6 @@ jobs:
           yes | sdkmanager --install "ndk;${NDK_VERSION}" > /tmp/sdkmanager.log 2>&1 || (tail -50 /tmp/sdkmanager.log; exit 1)
           ls "$ANDROID_HOME/ndk"
 
-      # 고정 release 서명 키(저장소 secret)를 파일로 풀어 둡니다.
-      # 이 키로 서명해야 다음 버전을 덮어 설치할 수 있습니다.
       - name: Decode release signing key
         run: |
           set -e
@@ -62,15 +65,12 @@ jobs:
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASS: ${{ secrets.SIGNING_KEY_PASS }}
 
-      # Fairy-Stockfish 를 크로스 컴파일해서 앱 안에 실행 파일로 넣습니다.
       - name: Build Fairy-Stockfish (arm64-v8a, x86_64)
         run: |
           set -e
           NDK="$ANDROID_HOME/ndk/${NDK_VERSION}"
           export PATH="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
-          cmake --version
           for abi in arm64-v8a x86_64; do
-            echo "::group::engine build $abi"
             cmake -S engine -B "build-engine-$abi" \
               -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
               -DANDROID_ABI="$abi" \
@@ -81,10 +81,7 @@ jobs:
             mkdir -p "app/src/main/jniLibs/$abi"
             cp "build-engine-$abi/janggi" "app/src/main/jniLibs/$abi/libjanggi.so"
             chmod +x "app/src/main/jniLibs/$abi/libjanggi.so"
-            file "app/src/main/jniLibs/$abi/libjanggi.so"
             "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded "app/src/main/jniLibs/$abi/libjanggi.so" || true
-            ls -l "app/src/main/jniLibs/$abi/libjanggi.so"
-            echo "::endgroup::"
           done
 
       - name: Build release APK
@@ -106,21 +103,12 @@ jobs:
           BT="${ANDROID_HOME}/build-tools/34.0.0"
           APK="out/jini-janggi-v${APP_VERSION}.apk"
           unzip -l "$APK" | grep -E "lib/(arm64-v8a|x86_64)/libjanggi.so"
-          echo "--- signature ---"
           "$BT/apksigner" verify --print-certs "$APK" | tee /tmp/certs.txt
           if grep -qi "CN=Android Debug" /tmp/certs.txt; then
-            echo "::error::APK 가 debug 키로 서명되었습니다. 고정 release 키 서명이 필요합니다."
+            echo "::error::APK 가 debug 키로 서명되었습니다."
             exit 1
           fi
-          echo "--- badging ---"
-          "$BT/aapt2" dump badging "$APK" | grep -E "^package|application-label|uses-permission" || true
-          VERSION_CODE=$("$BT/aapt2" dump badging "$APK" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)
-          VERSION_NAME=$("$BT/aapt2" dump badging "$APK" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)
-          echo "versionCode=$VERSION_CODE versionName=$VERSION_NAME"
-          if [ "$VERSION_NAME" != "${APP_VERSION}" ]; then
-            echo "::error::versionName=$VERSION_NAME 이 APP_VERSION=${APP_VERSION} 과 다릅니다."
-            exit 1
-          fi
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package|application-label" || true
           sha256sum "$APK"
           echo "SIGNING_CERT_SHA256=$(grep -m1 'SHA-256 digest' /tmp/certs.txt | sed 's/.*: //')" >> "$GITHUB_ENV"
 
@@ -136,21 +124,7 @@ jobs:
           tag_name: v${{ env.APP_VERSION }}
           name: 지니장기 v${{ env.APP_VERSION }}
           body: |
-            안드로이드 네이티브 한국 장기 — **지니장기 v1.0.5**
-
-            엔진은 앱 안에서 직접 도는 [Fairy-Stockfish](https://github.com/fairy-stockfish/Fairy-Stockfish) (GPL v3, janggi 변형)입니다.
-
-            **이번 업데이트**
-            - **직전 수 = 은은한 원형 후광** — 굵은 검은 팔각 테두리를 없애고, 마지막으로 둔 알 뒤쪽에 하얀·금빛 후광이 번집니다(가느다란 금빛 링 + 출발 칸의 작은 점).
-            - **부드러운 착수 애니메이션(170ms)** — 사람·AI 모두 알이 출발 칸에서 도착 칸으로 미끄러져 살짝 떠올랐다 착지하고, 소리는 알이 닿는 순간에 납니다.
-            - **작은 주황-붉은 4모서리 브래킷** — 이동 가능한 칸 표시를 크고 투박한 빨간 괄호에서 작고 얇은 모서리 표시로 다듬었습니다(잡을 수 있는 알은 얇은 링).
-            - **실제 장기알 착수음 원음** — 직접 녹음한 mp4 에서 목소리 구간(처음부터 0.45초)을 완전히 버리고, 0.58초에서 0.72초 사이의 순수 "탁!" 만 추출해 무음 트림·페이드·피크 정규화(-1dBFS)했습니다. 미세 피치·톤 변주 4종(`piece_1`부터 `piece_4`까지) + 기물 잡기용 묵직한 `piece_capture`.
-            - **상차림 카드 글자 제거** — `내 차림`·`AI 차림` 에서 글자를 모두 지우고 장기알 4개(馬·象)만 크게.
-            - **홈 한 화면** — 진영·내 차림·AI 차림·AI 급수·대국 시간·대국 시작/대국이력이 1080×2400 화면에 스크롤 없이 모두 보입니다.
-
-            **설치**: APK를 내려받아 '출처를 알 수 없는 앱 설치'를 허용한 뒤 설치하세요.
-            v1.0.2 이상이 설치되어 있으면 그대로 덮어 설치됩니다(같은 고정 서명 키).
-
-            **서명 인증서 SHA-256**: ${{ env.SIGNING_CERT_SHA256 }}
+            지니장기 v${{ env.APP_VERSION }} 릴리스입니다.
+            서명 인증서 SHA-256: ${{ env.SIGNING_CERT_SHA256 }}
           files: out/jini-janggi-v${{ env.APP_VERSION }}.apk
           fail_on_unmatched_files: true
