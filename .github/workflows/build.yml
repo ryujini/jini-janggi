@@ -54,11 +54,12 @@ jobs:
             exit 1
           fi
           mkdir -p "$RUNNER_TEMP/signing"
-          printf '%s' "${SIGNING_KEYSTORE_B64}" | base64 -d > "$RUNNER_TEMP/signing/release.jks"
-          ls -l "$RUNNER_TEMP/signing/release.jks"
-          keytool -list -keystore "$RUNNER_TEMP/signing/release.jks" \
+          # 공통 키(jini-apps-release.p12, PKCS12)를 그대로 풀어 둡니다. 확장자가 서명 형식을 정합니다.
+          printf '%s' "${SIGNING_KEYSTORE_B64}" | base64 -d > "$RUNNER_TEMP/signing/release.p12"
+          ls -l "$RUNNER_TEMP/signing/release.p12"
+          keytool -list -keystore "$RUNNER_TEMP/signing/release.p12" \
             -storepass "${SIGNING_STORE_PASS}" -alias "${SIGNING_KEY_ALIAS}" | tail -3
-          echo "SIGNING_KEY_FILE=$RUNNER_TEMP/signing/release.jks" >> "$GITHUB_ENV"
+          echo "SIGNING_KEY_FILE=$RUNNER_TEMP/signing/release.p12" >> "$GITHUB_ENV"
         env:
           SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
           SIGNING_STORE_PASS: ${{ secrets.SIGNING_STORE_PASS }}
@@ -89,6 +90,9 @@ jobs:
           SIGNING_STORE_PASS: ${{ secrets.SIGNING_STORE_PASS }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASS: ${{ secrets.SIGNING_KEY_PASS }}
+          # 앱에 심는 Gemini 키(비어 있으면 앱은 '내 키를 넣어 주세요' 로 동작합니다).
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SIGNING_ALIAS: ${{ secrets.SIGNING_ALIAS }}
         run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Collect APK
@@ -124,7 +128,21 @@ jobs:
           tag_name: v${{ env.APP_VERSION }}
           name: 지니장기 v${{ env.APP_VERSION }}
           body: |
-            지니장기 v${{ env.APP_VERSION }} 릴리스입니다.
-            서명 인증서 SHA-256: ${{ env.SIGNING_CERT_SHA256 }}
+            안드로이드 네이티브 한국 장기 — **지니장기 v${{ env.APP_VERSION }}**
+
+            엔진은 앱 안에서 직접 도는 [Fairy-Stockfish](https://github.com/fairy-stockfish/Fairy-Stockfish) (GPL v3, janggi 변형)입니다.
+
+            **이번 업데이트**
+            - **설정 › AI 엔진** — 상대를 두는 AI를 고릅니다.
+              - **무료 온디바이스(기본)**: Fairy-Stockfish. 인터넷 없이 가장 빠릅니다.
+              - **온디바이스 Gemma 4**: 처음 한 번만 모델(약 555MB)을 받아 두고, 같은 서명 키의 다른 지니 앱과 나눠 씁니다. 모델 주소를 바꾸거나 기기에 받아 둔 파일을 불러올 수도 있습니다. 응답이 없거나 모델이 맞지 않으면 무료 엔진으로 자동으로 넘어갑니다.
+              - **Google Gemini**: 내장 키를 쓰고, 내 Gemini 키를 넣으면 그 키로 둡니다. 네트워크·응답 오류 시 무료 엔진으로 넘어갑니다.
+            - **설정 › 업데이트** — 새 버전이 있는지 확인하고, APK를 내려받아 바로 설치 화면을 띄웁니다.
+            - **200수 제한** — 대국 화면 전광판에 `42 / 200수`처럼 지금 수를 보여 주고, 200수를 채우면 외통수가 아닌 한 기물 점수(차13·포7·마5·상3·사3·졸병2, 한 덤 1.5점)로 승패를 냅니다.
+            - **공통 릴리스 서명 키** — 지니 앱 네 개가 같은 키로 서명되어, 온디바이스 Gemma 모델을 서로 나눠 쓸 수 있습니다.
+
+            **설치**: 이번 버전은 서명 키가 바뀌어(공통 키) 이전 버전 위에 덮어 설치되지 않습니다. 앱을 한 번 삭제한 뒤 설치해 주세요. 다음 버전부터는 그대로 덮어 설치됩니다.
+
+            **서명 인증서 SHA-256**: ${{ env.SIGNING_CERT_SHA256 }}
           files: out/jini-janggi-v${{ env.APP_VERSION }}.apk
           fail_on_unmatched_files: true
