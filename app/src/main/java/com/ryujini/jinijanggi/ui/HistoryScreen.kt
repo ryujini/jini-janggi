@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -273,14 +274,17 @@ fun ReplayScreen(record: GameRecord, onBack: () -> Unit) {
                     boardStyle = BoardStyle.PRESSED_WOOD,
                     pieceStyle = PieceStyle.IVORY_3D,
                     onTap = { i ->
-                        study?.let {
-                            it.tap(i)
+                        // 여기서는 composition 때 집어 둔 study 대신 analysis 를 그대로 읽습니다.
+                        // (판을 누르는 콜백이 처음 것으로 남아 있어도 '놓아보기' 판이 잡히게)
+                        analysis?.let { draft ->
+                            draft.tap(i)
                             studyTick.intValue++
                         }
                     },
                     modifier = Modifier
                         .size(boardW, boardH)
                         .align(Alignment.Center)
+                        .testTag("replayBoard")
                 )
             }
 

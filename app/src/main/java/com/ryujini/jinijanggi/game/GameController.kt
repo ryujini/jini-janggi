@@ -348,6 +348,18 @@ class GameController(context: Context) {
     var records by mutableStateOf<List<GameRecord>>(emptyList())
         private set
 
+    /**
+     * 이번 판의 고유 번호 — 대국을 시작할 때 하나 정해 끝까지 그대로 씁니다.
+     * 복기 이력에 같은 판이 두 번 쌓이지 않게 견주는 표식입니다(앱을 다시 켜도 유지).
+     */
+    private var gameId = 0L
+
+    /** 이미 복기 이력에 남긴 판 번호 — 한 판은 한 번만 남깁니다. */
+    private var recordedGameId = 0L
+
+    /** 지금까지 붙인 판 번호 중 가장 큰 값 — 같은 순간에 시작해도 번호가 겹치지 않게. */
+    private var lastGameId = 0L
+
     fun clockOf(side: Side): PlayerClock = if (side == Side.CHO) choClock else hanClock
 
     /** 내가 잡은 상대 기물 (내 진영이 아닌 쪽 기물). */
@@ -415,6 +427,8 @@ class GameController(context: Context) {
     fun startGame() {
         generation++
         recordedGeneration = generation
+        gameId = nextGameId()
+        recordedGameId = 0L
         moves.clear()
         board = Board.initial(myCharim, aiCharim)
         turn = Side.CHO
@@ -462,6 +476,10 @@ class GameController(context: Context) {
         val g = GameStore.decode(prefs.getString(KEY_SAVED, null)) ?: return false
         generation++
         recordedGeneration = generation
+        // 이어 두는 판은 저장할 때 정해 둔 판 번호를 그대로 이어받습니다.
+        // (예전 저장에는 번호가 없으므로 이때 하나 정합니다.)
+        gameId = if (g.gameId != 0L) g.gameId else nextGameId()
+        recordedGameId = 0L
         mySide = g.mySide
         myCharim = g.myCharim
         aiCharim = g.aiCharim
@@ -767,6 +785,8 @@ class GameController(context: Context) {
         thinking = false
         checkSide = null
         stopClock()
+        // 저장된 대국을 먼저 지우고 기록을 남깁니다.
+        // (기록 쪽에도 판 번호 자물쇠가 있어, 저장이 되살아나도 같은 판이 두 번 쌓이지 않습니다.)
         clearSaved()
         if (recordedGeneration == generation) {
             recordGame(st)
@@ -807,6 +827,9 @@ class GameController(context: Context) {
     }
 
     private fun recordGame(st: GameStatus) {
+        // 한 판은 복기 이력에 단 한 번만 — 이 컨트롤러에서 이미 남겼거나,
+        // 이력에 같은 판 번호가 이미 있으면(앱이 다시 켜져 같은 판을 또 끝낸 경우) 건너뜁니다.
+        if (gameId != 0L && (gameId == recordedGameId || HistoryStore.hasGame(records, gameId))) return
         val now = System.currentTimeMillis()
         val rec = GameRecord(
             id = now,
@@ -817,10 +840,21 @@ class GameController(context: Context) {
             title = st.title,
             myCharim = myCharim,
             aiCharim = aiCharim,
-            moves = moves.toList()
+            moves = moves.toList(),
+            gameId = gameId
         )
         records = HistoryStore.prepend(rec, records)
+        recordedGameId = gameId
         prefs.edit().putString(KEY_HISTORY, HistoryStore.encode(records)).apply()
+    }
+
+    /** 새 판에 붙일 고유 번호 — 지난 기록·방금 붙인 번호와 겹치지 않게 정합니다. */
+    private fun nextGameId(): Long {
+        val base = maxOf(records.maxOfOrNull { it.gameId } ?: 0L, lastGameId)
+        val now = System.currentTimeMillis()
+        val id = if (now > base) now else base + 1
+        lastGameId = id
+        return id
     }
 
     /* ---------- 시계 ---------- */
@@ -1185,6 +1219,8 @@ class GameController(context: Context) {
     internal fun placeForTest(position: Board, toMove: Side, user: Side = Side.CHO) {
         generation++
         recordedGeneration = generation
+        gameId = nextGameId()
+        recordedGameId = 0L
         mySide = user
         turn = toMove
         board = position
@@ -1217,6 +1253,17 @@ class GameController(context: Context) {
         while (moves.size < count) moves.add(Move.pass(4, 1))
         moveCount = count.coerceAtLeast(0)
     }
+
+    /**
+     * 시험에서 시계를 흘려보낼 때만 씁니다(앱 화면에서는 부르지 않습니다).
+     * 지금 두어야 하는 쪽의 시계를 [ms] 만큼 깎고, 다 쓰면 시간패로 대국을 끝냅니다.
+     */
+    internal fun elapseForTest(ms: Long) {
+        applyElapsed(turn, ms)
+    }
+
+    /** 시험이 지금 판 번호를 확인할 때 씁니다. */
+    internal fun gameIdForTest(): Long = gameId
 
     /* ---------- 도우미 ---------- */
 
@@ -1281,14 +1328,17 @@ class GameController(context: Context) {
             choClock = choClock,
             hanClock = hanClock,
             // 지금 시각을 함께 적어 두어야, 앱을 닫아 둔 시간을 나중에 셈할 수 있습니다.
-            clockAnchorAt = System.currentTimeMillis().also { clockAnchorAt = it }
+            clockAnchorAt = System.currentTimeMillis().also { clockAnchorAt = it },
+            gameId = gameId
         )
         prefs.edit().putString(KEY_SAVED, text).apply()
         hasSaved = true
     }
 
     private fun clearSaved() {
-        if (prefs.contains(KEY_SAVED)) prefs.edit().remove(KEY_SAVED).apply()
+        // 지운 사실을 바로 디스크에 확정합니다(apply 로 두면 곧바로 앱이 죽을 때 지워지지 않고 남아,
+        // 다음에 켰을 때 같은 판이 또 끝나며 복기 이력에 또 쌓일 수 있습니다).
+        if (prefs.contains(KEY_SAVED)) prefs.edit().remove(KEY_SAVED).commit()
         hasSaved = false
     }
 

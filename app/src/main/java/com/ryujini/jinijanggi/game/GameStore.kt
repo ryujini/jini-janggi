@@ -41,7 +41,9 @@ class StoredGame(
      * 저장된 시계 값을 찍은 시각(epoch ms). 앱을 닫아 둔 동안 흐른 시간을 여기서 계산합니다.
      * 0 이면 예전 저장(시각 없음)이라 흐른 시간을 셈하지 않습니다.
      */
-    val clockAnchorAt: Long = 0L
+    val clockAnchorAt: Long = 0L,
+    /** 이 판의 고유 번호 — 복기 이력에 같은 판이 두 번 쌓이지 않는 표식. 예전 저장은 0. */
+    val gameId: Long = 0L
 )
 
 object GameStore {
@@ -103,7 +105,8 @@ object GameStore {
         timeControlId: String = TimeControl.DEFAULT.id,
         choClock: PlayerClock? = null,
         hanClock: PlayerClock? = null,
-        clockAnchorAt: Long = 0L
+        clockAnchorAt: Long = 0L,
+        gameId: Long = 0L
     ): String = buildString {
         append(HEADER).append('\n')
         append("mySide=").append(mySide.name).append('\n')
@@ -120,6 +123,7 @@ object GameStore {
         append("choClock=").append(clockToText(choClock)).append('\n')
         append("hanClock=").append(clockToText(hanClock)).append('\n')
         append("clockAt=").append(clockAnchorAt).append('\n')
+        append("gameId=").append(gameId).append('\n')
         append("moves=").append(moves.joinToString(",") { it.uci() })
     }
 
@@ -171,7 +175,8 @@ object GameStore {
             timeControlId = map["time"] ?: TimeControl.DEFAULT.id,
             choClock = textToClock(map["choClock"]),
             hanClock = textToClock(map["hanClock"]),
-            clockAnchorAt = map["clockAt"]?.toLongOrNull() ?: 0L
+            clockAnchorAt = map["clockAt"]?.toLongOrNull() ?: 0L,
+            gameId = map["gameId"]?.toLongOrNull() ?: 0L
         )
     }
 

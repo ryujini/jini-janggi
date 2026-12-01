@@ -1,12 +1,15 @@
 package com.ryujini.jinijanggi
 
 import android.content.Context
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.ryujini.jinijanggi.game.Charim
 import com.ryujini.jinijanggi.game.GameController
@@ -126,7 +129,57 @@ class UiSmokeTest {
         rule.onNodeWithText("무료 온디바이스").assertExists()
         rule.onNodeWithText("Google Gemini").assertExists()
         rule.onNodeWithText("업데이트 확인").assertExists()
-        rule.onNodeWithText("지금 버전 v1.0.7 (versionCode 9)").assertExists()
+        rule.onNodeWithText("지금 버전 v1.0.8 (versionCode 10)").assertExists()
+    }
+
+    @Test
+    fun replayStudyModeAcceptsBoardTapsAndUndo() {
+        // v1.0.8: 복기 화면의 '놓아보기'에서 판을 눌러 실제로 두고, 되돌리고, 기보로 돌아옵니다.
+        val record = GameRecord(
+            id = 1L,
+            timeMs = 1_800_000_000_000L,
+            mySide = Side.CHO,
+            levelLabel = "10급",
+            outcome = Outcome.WIN,
+            title = "초 승",
+            myCharim = Charim.MA_SANG_SANG_MA,
+            aiCharim = Charim.MA_SANG_SANG_MA,
+            moves = listOfNotNull(parseUciMove("b1c3"), parseUciMove("h10g8"))
+        )
+        rule.setContent {
+            JiniJanggiTheme { ReplayScreen(record = record, onBack = {}) }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("놓아보기 — 이 자세에서 직접 둬 보기").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("직접 둔 수 0수", substring = true).assertExists()
+
+        // 판 좌표(0,0)=초 차, (0,1)=그 위 칸 — 초는 화면 아래쪽에 그려집니다.
+        val node = rule.onNodeWithTag("replayBoard").fetchSemanticsNode()
+        val w = node.size.width.toFloat()
+        val h = node.size.height.toFloat()
+        val frame = minOf(w, h) * 0.010f
+        val cell = minOf((w - 2f * frame) / 9f, (h - 2f * frame) / 10f)
+        val ox = (w - 8f * cell) / 2f
+        val oy = (h - 9f * cell) / 2f
+
+        rule.onNodeWithTag("replayBoard").performTouchInput {
+            click(Offset(ox, oy + 9f * cell))
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("replayBoard").performTouchInput {
+            click(Offset(ox, oy + 8f * cell))
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("직접 둔 수 1수", substring = true).assertExists()
+
+        rule.onNodeWithText("되돌리기").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("직접 둔 수 0수", substring = true).assertExists()
+
+        rule.onNodeWithText("원래 기보로").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("다음 수").assertExists()
     }
 
     @Test

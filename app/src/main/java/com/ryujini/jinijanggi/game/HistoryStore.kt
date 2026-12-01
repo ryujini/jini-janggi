@@ -18,7 +18,12 @@ data class GameRecord(
     val title: String,
     val myCharim: Charim,
     val aiCharim: Charim,
-    val moves: List<Move>
+    val moves: List<Move>,
+    /**
+     * 이 기록이 나온 판의 고유 번호(대국을 시작할 때 하나 정해 끝까지 유지).
+     * 같은 판이 이력에 두 번 쌓이지 않게 견주는 표식입니다. 예전 기록은 0 입니다.
+     */
+    val gameId: Long = 0L
 ) {
     val moveCount: Int get() = moves.size
 
@@ -55,7 +60,9 @@ object HistoryStore {
                 .append(sanitize(r.title)).append('|')
                 .append(r.myCharim.name).append('|')
                 .append(r.aiCharim.name).append('|')
-                .append(r.moves.joinToString(",") { it.uci() })
+                .append(r.moves.joinToString(",") { it.uci() }).append('|')
+                // 판 고유 번호는 맨 뒤에 붙입니다 — 예전 기록(칸 9개)도 그대로 읽히게.
+                .append(r.gameId)
                 .append('\n')
         }
     }
@@ -76,6 +83,7 @@ object HistoryStore {
             val myCharim = runCatching { Charim.valueOf(f[6]) }.getOrNull() ?: Charim.MA_SANG_SANG_MA
             val aiCharim = runCatching { Charim.valueOf(f[7]) }.getOrNull() ?: Charim.MA_SANG_SANG_MA
             val moves = f[8].split(',').filter { it.isNotBlank() }.mapNotNull { parseUciMove(it) }
+            val gameId = f.getOrNull(9)?.toLongOrNull() ?: 0L
             out.add(
                 GameRecord(
                     id = id,
@@ -86,7 +94,8 @@ object HistoryStore {
                     title = title,
                     myCharim = myCharim,
                     aiCharim = aiCharim,
-                    moves = moves
+                    moves = moves,
+                    gameId = gameId
                 )
             )
         }
@@ -96,6 +105,13 @@ object HistoryStore {
     /** 새 기록을 맨 앞에 넣고 최근 100판만 남깁니다. */
     fun prepend(record: GameRecord, existing: List<GameRecord>): List<GameRecord> =
         (listOf(record) + existing).take(MAX_RECORDS)
+
+    /**
+     * 같은 판(gameId)이 이미 이력에 있는가.
+     * 예전 기록처럼 판 번호가 없는(0) 것은 견주지 않습니다.
+     */
+    fun hasGame(records: List<GameRecord>, gameId: Long): Boolean =
+        gameId != 0L && records.any { it.gameId == gameId }
 
     /* ---------------- 복기 장면 만들기 ---------------- */
 

@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -115,12 +116,17 @@ fun JanggiBoardView(
     // 차가 잡힐 때 찍어 두는 판 그림(연출 한 번에 한 장).
     val splitCache = remember { SplitImageCache() }
 
+    // 판을 누를 때 쓰는 콜백은 늘 **가장 최근 것**을 씁니다.
+    // (pointerInput 은 key 가 그대로면 블록을 다시 시작하지 않아, 예전에는 처음 만든 콜백이 남아
+    //  복기 화면의 '놓아보기'가 켜진 뒤에도 눌러도 아무 일이 없었습니다.)
+    val currentOnTap by rememberUpdatedState(onTap)
+
     Canvas(
         modifier = modifier.pointerInput(userSide, board) {
             detectTapGestures { point ->
                 val geo = Geo(size.width.toFloat(), size.height.toFloat())
                 val hit = geo.hit(point, userSide)
-                if (hit >= 0) onTap(hit)
+                if (hit >= 0) currentOnTap(hit)
             }
         }
     ) {
