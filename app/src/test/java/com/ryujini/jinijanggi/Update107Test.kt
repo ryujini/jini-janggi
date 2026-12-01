@@ -156,6 +156,39 @@ class Update107Test {
         assertEquals(start, after)
     }
 
+    @Test
+    fun savedGameRemembersWhenTheClockWasCaptured() {
+        val board = Board.initial(
+            com.ryujini.jinijanggi.game.Charim.MA_SANG_SANG_MA,
+            com.ryujini.jinijanggi.game.Charim.MA_SANG_SANG_MA
+        )
+        val anchor = 1_800_000_000_000L
+        val text = com.ryujini.jinijanggi.game.GameStore.encode(
+            board = board,
+            turn = Side.CHO,
+            mySide = Side.CHO,
+            myCharim = com.ryujini.jinijanggi.game.Charim.MA_SANG_SANG_MA,
+            aiCharim = com.ryujini.jinijanggi.game.Charim.MA_SANG_SANG_MA,
+            levelGrade = "10급",
+            lastMove = null,
+            passStreak = 0,
+            choCaptured = emptyList(),
+            hanCaptured = emptyList(),
+            moves = emptyList(),
+            timeControlId = tc.id,
+            choClock = PlayerClock.fresh(tc),
+            hanClock = PlayerClock.fresh(tc),
+            clockAnchorAt = anchor
+        )
+        val g = com.ryujini.jinijanggi.game.GameStore.decode(text)
+        assertNotNull(g)
+        assertEquals(anchor, g!!.clockAnchorAt)
+        // 2분 자리를 비웠다면 그만큼 시계가 줄어야 합니다.
+        val left = ClockMath.consume(g.choClock!!, TimeControl.byId(g.timeControlId), 120_000L)
+        assertNotNull(left)
+        assertEquals(tc.mainMs - 120_000L, left!!.mainMs)
+    }
+
     /* ---------------- 사활 문제 ---------------- */
 
     @Test
