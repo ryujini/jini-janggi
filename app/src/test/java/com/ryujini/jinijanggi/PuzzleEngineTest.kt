@@ -85,7 +85,11 @@ class PuzzleEngineTest {
                 // 정답 수도 엔진의 합법수 안에 있어야 합니다.
                 val fenBefore = Fen.of(board, p.attacker)
                 if (!engineMoves(e, board, p.attacker).contains(move.uci())) {
-                    problems.add("${p.id}: 엔진이 정답 수 ${move.uci()} 를 합법수로 보지 않습니다 (fen=$fenBefore)")
+                    problems.add(
+                        "${p.id}: 엔진이 정답 수 ${move.uci()} 를 합법수로 보지 않습니다 (fen=$fenBefore)\n" +
+                            "  ours=${Rules.legalMoves(board, p.attacker).map { it.uci() }.sorted()}\n" +
+                            "  engine=${engineMoves(e, board, p.attacker)}"
+                    )
                 }
                 board = board.moved(move)
                 attackerMoves++
