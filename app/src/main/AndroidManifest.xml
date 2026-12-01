@@ -1,9 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 광고(Google AdMob)를 불러오기 위한 인터넷 권한 -->
+    <!-- 광고(Google AdMob)를 불러오기 위한 인터넷 권한 · 업데이트·모델 내려받기에도 씁니다 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 설정의 '업데이트' 에서 새 APK 를 내려받아 설치 화면을 띄우기 위한 권한 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!--
+      지니 앱끼리 온디바이스 Gemma 4 모델을 나눠 쓰기 위한 권한.
+      protectionLevel=signature 라서 같은 릴리스 서명 키로 서명된 지니 앱에만 주어집니다.
+    -->
+    <permission
+        android:name="com.ryujini.permission.JINI_MODEL_SHARE"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.ryujini.permission.JINI_MODEL_SHARE" />
+
+    <!-- Android 11+ 패키지 가시성: 다른 지니 앱의 modelshare provider 를 찾아볼 수 있게 합니다. -->
+    <queries>
+        <provider android:authorities="com.ryujini.cleanshieldbrowser.modelshare" />
+        <provider android:authorities="com.ryujini.jinijanggi.modelshare" />
+        <provider android:authorities="com.ryujini.jakolivesubtitle.modelshare" />
+        <provider android:authorities="com.ryujini.jiniphoto.modelshare" />
+    </queries>
 
     <application
         android:allowBackup="true"
@@ -17,6 +36,24 @@
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
             android:value="@string/admob_app_id" />
+
+        <!-- 내려받은 업데이트 APK 를 설치 화면에 넘겨줄 때 씁니다(캐시의 updates/ 만 공유). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- 이 앱이 받아 둔 온디바이스 Gemma 4 모델을 같은 서명 키의 다른 지니 앱에 나눠 줍니다. -->
+        <provider
+            android:name=".model.JiniModelShareProvider"
+            android:authorities="com.ryujini.jinijanggi.modelshare"
+            android:exported="true"
+            android:permission="com.ryujini.permission.JINI_MODEL_SHARE" />
 
         <activity
             android:name=".MainActivity"

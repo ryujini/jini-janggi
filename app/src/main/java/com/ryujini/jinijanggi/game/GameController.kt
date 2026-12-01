@@ -5,7 +5,14 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.ryujini.jinijanggi.BuildConfig
+import com.ryujini.jinijanggi.engine.AiEngineKind
 import com.ryujini.jinijanggi.engine.FallbackAi
+import com.ryujini.jinijanggi.engine.GeminiAi
+import com.ryujini.jinijanggi.engine.GemmaRunner
+import com.ryujini.jinijanggi.model.ModelShare
+import com.ryujini.jinijanggi.model.ModelStatus
+import com.ryujini.jinijanggi.model.ModelStore
 import com.ryujini.jinijanggi.engine.UciEngine
 import com.ryujini.jinijanggi.ui.AppThemeMode
 import com.ryujini.jinijanggi.ui.BoardStyle
@@ -131,6 +138,75 @@ class GameController(context: Context) {
         MusicPlayer.select(track)
     }
 
+    /* ---------- AI 엔진 ---------- */
+
+    /** 어느 AI 와 둘지 — 무료 온디바이스(기본) · 허브 Gemma 4 · Google Gemini. */
+    var aiEngine by mutableStateOf(AiEngineKind.DEFAULT)
+        private set
+
+    /** 사용자가 넣은 Gemini 키. 비어 있으면 내장 키를 씁니다. */
+    var geminiKey by mutableStateOf("")
+        private set
+
+    /** 온디바이스 Gemma 4 모델 상태(마지막으로 확인한 값). */
+    var gemmaStatus by mutableStateOf(ModelStatus.NONE)
+        private set
+
+    /** 같은 서명 키의 다른 지니 앱이 나눠 주는 모델을 찾았을 때 그 주소. */
+    var sharedFrom by mutableStateOf("")
+        private set
+
+    /** 엔진을 고른 뒤 화면에 띄울 안내(폴백 이유 등). */
+    var engineNotice by mutableStateOf("")
+        private set
+
+    /** APK 에 심어진 내장 Gemini 키가 있는가. */
+    val hasBuiltInGeminiKey: Boolean get() = BuildConfig.GEMINI_API_KEY.isNotBlank()
+
+    /** 실제로 쓸 Gemini 키 — 사용자 키가 있으면 그 키, 없으면 내장 키. */
+    val geminiApiKey: String
+        get() = geminiKey.trim().ifEmpty { BuildConfig.GEMINI_API_KEY.trim() }
+
+    fun selectAiEngine(kind: AiEngineKind) {
+        aiEngine = kind
+        engineNotice = ""
+        save()
+        if (kind == AiEngineKind.ON_DEVICE_GEMMA) refreshGemmaStatus()
+    }
+
+    fun updateGeminiKey(key: String) {
+        geminiKey = key
+        if (engineNotice.startsWith("Gemini 키")) engineNotice = ""
+        save()
+    }
+
+    /** 이 앱에 모델이 있는지, 없으면 다른 지니 앱이 나눠 줄 모델이 있는지 다시 확인합니다. */
+    fun refreshGemmaStatus() {
+        scope.launch {
+            val found = withContext(Dispatchers.IO) {
+                val mine = ModelStore(app).status()
+                if (mine.ready) {
+                    Triple(mine, "", null)
+                } else {
+                    val shared = ModelShare.findShared(app, selfAuthority = "com.ryujini.jinijanggi.modelshare")
+                    Triple(mine, shared?.first.orEmpty(), shared?.second)
+                }
+            }
+            gemmaStatus = found.first
+            sharedFrom = found.second
+            sharedStatus = found.third
+        }
+    }
+
+    /** 다른 앱이 나눠 줄 모델 상태(없으면 null). */
+    var sharedStatus by mutableStateOf<ModelStatus?>(null)
+        private set
+
+    /** 모델을 받은 뒤 화면이 다시 그리도록 상태만 새로고침합니다. */
+    fun onModelInstalled() {
+        refreshGemmaStatus()
+    }
+
     /* ---------- 대국 상태 ---------- */
 
     var board by mutableStateOf(Board.initial(myCharim, aiCharim))
@@ -210,6 +286,10 @@ class GameController(context: Context) {
     /** 화면이 진동을 울릴 수 있게 연결해 주는 자리. */
     var haptic: (() -> Unit)? = null
 
+    /** 지금까지 둔 수(양쪽 모두). 전광판의 `42 / 200수` 가 이 값입니다. */
+    var moveCount by mutableStateOf(0)
+        private set
+
     private val history = ArrayList<StoredSnapshot>()
     private val moves = ArrayList<Move>()
 
@@ -269,6 +349,7 @@ class GameController(context: Context) {
         choCaptured = emptyList()
         hanCaptured = emptyList()
         anim = null
+        moveCount = 0
         choClock = PlayerClock.fresh(timeControl)
         hanClock = PlayerClock.fresh(timeControl)
         lastTickSecond = mapOf(Side.CHO to -1, Side.HAN to -1)
@@ -311,6 +392,7 @@ class GameController(context: Context) {
         history.addAll(g.history)
         moves.clear()
         moves.addAll(g.moves)
+        moveCount = moves.size
         // 수순을 처음부터 다시 두어 판면 반복 상태를 되살립니다.
         repetition.replay(Board.initial(myCharim, aiCharim), g.moves)
         selected = null
@@ -411,6 +493,7 @@ class GameController(context: Context) {
         anim = null
         // 되돌린 자리 이후의 수를 기록에서도 지웁니다(무르기 여러 번 해도 어긋나지 않게).
         while (moves.size > history.size) moves.removeAt(moves.size - 1)
+        moveCount = moves.size
         repetition.trim(moves.size)
         notice = "무르기 했습니다"
         inGame = true
@@ -492,6 +575,7 @@ class GameController(context: Context) {
             }
         }
         moves.add(m)
+        moveCount = moves.size
         lastMove = m
         passStreak = 0
         selected = null
@@ -531,6 +615,7 @@ class GameController(context: Context) {
         history.add(StoredSnapshot(board, turn, lastMove, passStreak, choCaptured, hanCaptured))
         val mv = Move.pass(kx, ky)
         moves.add(mv)
+        moveCount = moves.size
         lastMove = mv
         passStreak += 1
         selected = null
@@ -556,11 +641,12 @@ class GameController(context: Context) {
         }
     }
 
-    private fun scoreResult() {
+    private fun scoreResult(lead: String = "") {
         val cho = Rules.score(board, Side.CHO)
         val han = Rules.score(board, Side.HAN)
         val diff = han - cho
-        val detail = "초 %.1f점 · 한 %.1f점 (한 덤 1.5 포함)".format(cho, han)
+        val scores = "초 %.1f점 · 한 %.1f점 (한 덤 1.5 포함)".format(cho, han)
+        val detail = if (lead.isEmpty()) scores else "$lead · $scores"
         val st = when {
             diff > 0.0 -> GameStatus(EndKind.SCORE, Side.HAN, "한 승", detail)
             diff < 0.0 -> GameStatus(EndKind.SCORE, Side.CHO, "초 승", detail)
@@ -584,6 +670,11 @@ class GameController(context: Context) {
                     "외통수입니다."
                 )
             )
+            return true
+        }
+        // 정해 둔 수([MOVE_LIMIT])를 다 채웠으면 외통수가 아닌 한 기물 점수로 승패를 냅니다.
+        if (moves.size >= MOVE_LIMIT) {
+            scoreResult("${MOVE_LIMIT}수 제한") 
             return true
         }
         // 장군이 아닌 3회 동수 반복 — 빅장과 같이 무승부로 대국을 마칩니다.
@@ -750,37 +841,49 @@ class GameController(context: Context) {
         thinking = true
         notice = ""
         scope.launch {
-            val e = getEngine()
             var move: Move? = null
+
             // 불필요하게 판면을 반복시키는 수는 AI 도 피합니다.
             val avoid: (Move) -> Boolean = { repetition.wouldRepeat(snapshot, side, it) }
-            if (e != null) {
-                val fen = Fen.of(snapshot, side)
-                val lines = withContext(Dispatchers.IO) {
-                    engineLock.withLock {
-                        e.search(
-                            fen = fen,
-                            skill = level.skill,
-                            multiPv = level.multiPv,
-                            nodes = level.nodes,
-                            movetimeMs = level.movetimeMs
-                        )
-                    }
-                }
-                val candidates = lines.mapNotNull { parseEngineMove(it.move) }
-                    .filter { it.isPass || isLegal(snapshot, side, it) }
-                    .distinctBy { it.uci() }
-                val usable = candidates.filterNot { avoid(it) }
-                move = level.pick(if (usable.isNotEmpty()) usable else candidates)
+            val legal = withContext(Dispatchers.Default) { Rules.legalMoves(snapshot, side) }
+
+            // 1) 고른 엔진이 Gemini·허브 Gemma 4 면 먼저 그쪽에 물어봅니다.
+            if (aiEngine != AiEngineKind.ON_DEVICE_FREE) {
+                move = askCloudOrHub(snapshot, side, legal, gen)
+                if (gen != generation) return@launch
             }
-            if (gen != generation) return@launch
-            var chosen = move
+
+            // 2) 온디바이스 엔진(무료) — 폴백도 여기로 옵니다.
             var candidateCount = if (move != null) 1 else 0
-            if (chosen == null) {
-                val legal = withContext(Dispatchers.Default) { Rules.legalMoves(snapshot, side).size }
-                candidateCount = legal
-                chosen = withContext(Dispatchers.Default) {
-                    FallbackAi.choose(snapshot, side, level, avoid = avoid)
+            if (move == null) {
+                val e = getEngine()
+                if (e != null) {
+                    val fen = Fen.of(snapshot, side)
+                    val lines = withContext(Dispatchers.IO) {
+                        engineLock.withLock {
+                            e.search(
+                                fen = fen,
+                                skill = level.skill,
+                                multiPv = level.multiPv,
+                                nodes = level.nodes,
+                                movetimeMs = level.movetimeMs
+                            )
+                        }
+                    }
+                    val candidates = lines.mapNotNull { parseEngineMove(it.move) }
+                        .filter { it.isPass || isLegal(snapshot, side, it) }
+                        .distinctBy { it.uci() }
+                    val usable = candidates.filterNot { avoid(it) }
+                    move = level.pick(if (usable.isNotEmpty()) usable else candidates)
+                }
+                if (gen != generation) return@launch
+                var chosen = move
+                if (chosen == null) {
+                    candidateCount = legal.size
+                    chosen = withContext(Dispatchers.Default) {
+                        FallbackAi.choose(snapshot, side, level, avoid = avoid)
+                    }
+                    move = chosen
                 }
             }
             if (gen != generation) return@launch
@@ -794,12 +897,92 @@ class GameController(context: Context) {
             if (gen != generation) return@launch
 
             thinking = false
-            val mv = chosen
+            val mv = move
             if (mv == null) {
                 notice = "상대가 둘 수를 찾지 못했습니다"
                 return@launch
             }
             if (mv.isPass) doPass(side) else playMove(mv, side)
+        }
+    }
+
+    /**
+     * 고른 엔진(Gemini · 온디바이스 Gemma 4)에 수를 물어봅니다.
+     * 키가 없거나, 모델이 없거나, 모델을 열지 못하거나, 응답이 잘못되면
+     * null 을 돌려주고 [engineNotice] 에 이유를 남깁니다. 그러면 부르는 쪽이 무료 엔진으로 둡니다.
+     */
+    private suspend fun askCloudOrHub(snapshot: Board, side: Side, legal: List<Move>, gen: Int): Move? {
+        return when (aiEngine) {
+            AiEngineKind.GEMINI -> {
+                val key = geminiApiKey
+                if (key.isBlank()) {
+                    engineNotice = "Gemini 키가 없어 무료 온디바이스 엔진으로 둡니다"
+                    null
+                } else {
+                    val found = runCatching {
+                        withContext(Dispatchers.IO) {
+                            GeminiAi.requestMove(
+                                apiKey = key,
+                                fen = Fen.of(snapshot, side),
+                                side = side,
+                                legalMoves = legal,
+                                history = moves.toList()
+                            )
+                        }
+                    }.onFailure {
+                        engineNotice = "Gemini 응답을 받지 못해 무료 엔진으로 둡니다"
+                    }.getOrNull()
+                    val usable = found?.takeIf { it.isPass || isLegal(snapshot, side, it) }
+                    if (usable == null && found == null && engineNotice.isEmpty()) {
+                        engineNotice = "Gemini 가 둘 수 있는 수를 고르지 못해 무료 엔진으로 둡니다"
+                    }
+                    if (usable != null) engineNotice = ""
+                    usable
+                }
+            }
+
+            AiEngineKind.ON_DEVICE_GEMMA -> {
+                val store = ModelStore(app)
+                val mine = withContext(Dispatchers.IO) { store.status() }
+                gemmaStatus = mine
+                val model = if (mine.ready) {
+                    store.file
+                } else {
+                    // 다른 지니 앱이 이미 받아 둔 모델이 있으면 그걸 그대로 받아 옵니다.
+                    val shared = withContext(Dispatchers.IO) {
+                        ModelShare.findShared(app, selfAuthority = "com.ryujini.jinijanggi.modelshare")
+                    }
+                    if (shared == null) {
+                        engineNotice = "Gemma 4 모델이 없어 무료 엔진으로 둡니다 · 설정에서 한 번만 받아 두세요"
+                        return null
+                    }
+                    sharedFrom = shared.first
+                    sharedStatus = shared.second
+                    val copied = runCatching {
+                        withContext(Dispatchers.IO) { ModelShare.import(app, shared.first, store) }
+                    }.getOrNull()
+                    if (copied == null) {
+                        engineNotice = "다른 앱의 Gemma 4 모델을 받지 못해 무료 엔진으로 둡니다"
+                        return null
+                    }
+                    gemmaStatus = store.status()
+                    copied
+                }
+                if (gen != generation) return null
+                val found = withContext(Dispatchers.IO) {
+                    GemmaRunner.chooseMove(app, model, Fen.of(snapshot, side), side, legal)
+                }
+                if (found != null && (found.isPass || isLegal(snapshot, side, found))) {
+                    engineNotice = ""
+                    found
+                } else {
+                    engineNotice = "Gemma 4 가 수를 고르지 못해 무료 엔진으로 둡니다" +
+                        GemmaRunner.error().let { if (it.isNotEmpty()) " ($it)" else "" }
+                    null
+                }
+            }
+
+            AiEngineKind.ON_DEVICE_FREE -> null
         }
     }
 
@@ -889,9 +1072,19 @@ class GameController(context: Context) {
         choCaptured = emptyList()
         hanCaptured = emptyList()
         anim = null
+        moveCount = 0
         repetition.reset(position, toMove)
         choClock = PlayerClock.fresh(timeControl)
         hanClock = PlayerClock.fresh(timeControl)
+    }
+
+    /**
+     * 시험에서 수를 세는 값만 200수 한계 근처로 옮길 때 씁니다.
+     * (앱 화면에서는 부르지 않습니다.)
+     */
+    internal fun setMoveCountForTest(count: Int) {
+        while (moves.size < count) moves.add(Move.pass(4, 1))
+        moveCount = count.coerceAtLeast(0)
     }
 
     /* ---------- 도우미 ---------- */
@@ -925,6 +1118,7 @@ class GameController(context: Context) {
 
     fun close() {
         generation++
+        GemmaRunner.release()
         engine?.close()
         engine = null
         inGame = false
@@ -978,6 +1172,8 @@ class GameController(context: Context) {
             .putString("pieceSound", pieceSound.name)
             .putString("theme", theme.name)
             .putString("bgm", bgm.name)
+            .putString("aiEngine", aiEngine.name)
+            .putString("geminiKey", geminiKey)
             .apply()
     }
 
@@ -1000,11 +1196,16 @@ class GameController(context: Context) {
         pieceSound = PieceSound.byName(prefs.getString("pieceSound", PieceSound.STONE.name))
         theme = AppThemeMode.byName(prefs.getString("theme", AppThemeMode.DEFAULT.name))
         bgm = MusicPlayer.Track.byName(prefs.getString("bgm", MusicPlayer.Track.NONE.name))
+        aiEngine = AiEngineKind.byName(prefs.getString("aiEngine", AiEngineKind.DEFAULT.name))
+        geminiKey = prefs.getString("geminiKey", "").orEmpty()
     }
 
     companion object {
         /** 연속 장군으로 판면을 3회 반복시키려 할 때 보여 주는 안내. */
         const val FORBID_REPEAT_NOTICE = "연속 장군 반복은 둘 수 없습니다"
+
+        /** 한 판의 최대 수. 이 수를 채우면 외통수가 아닌 한 기물 점수로 승패를 냅니다. */
+        const val MOVE_LIMIT = 200
 
         private const val KEY_SAVED = "savedGame"
         private const val KEY_HISTORY = "gameHistory"

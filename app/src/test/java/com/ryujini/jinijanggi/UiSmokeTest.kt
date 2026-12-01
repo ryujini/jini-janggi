@@ -69,6 +69,36 @@ class UiSmokeTest {
     }
 
     @Test
+    fun hudShowsCurrentMoveOutOfTwoHundred() {
+        val game = controller()
+        game.selectTimeControl(TimeControl.byId("unlimited"))
+        game.startGame()
+        rule.setContent {
+            JiniJanggiTheme { GameScreen(game = game, ads = null, onLeave = {}) }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("0 / 200수").assertExists()
+    }
+
+    @Test
+    fun settingsOfferAiEngineAndUpdate() {
+        val game = controller()
+        game.selectTimeControl(TimeControl.byId("unlimited"))
+        game.startGame()
+        rule.setContent {
+            JiniJanggiTheme { GameScreen(game = game, ads = null, onLeave = {}) }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("설정").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("AI 엔진").assertExists()
+        rule.onNodeWithText("무료 온디바이스").assertExists()
+        rule.onNodeWithText("Google Gemini").assertExists()
+        rule.onNodeWithText("업데이트 확인").assertExists()
+        rule.onNodeWithText("지금 버전 v1.0.6 (versionCode 8)").assertExists()
+    }
+
+    @Test
     fun replayScreenOpensStudyModeAndReturns() {
         val record = GameRecord(
             id = 1L,

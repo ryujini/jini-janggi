@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  FileProvider 가 다른 앱(패키지 설치 관리자)에 넘겨줄 수 있는 곳.
+  설정의 '업데이트' 가 내려받은 APK 는 앱 캐시의 updates/ 에만 두고, 이 폴더만 공유합니다.
+-->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>

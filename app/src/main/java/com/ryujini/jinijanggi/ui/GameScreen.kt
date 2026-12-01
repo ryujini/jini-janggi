@@ -568,16 +568,28 @@ private fun ScoreBar(game: GameController) {
         ScorePill("초", choScore, Ink.choAccent, game.mySide == Side.CHO)
         Spacer(Modifier.weight(1f))
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // 전광판 — 지금까지 둔 수 / 한 판의 최대 수.
+            val left = GameController.MOVE_LIMIT - game.moveCount
+            Text(
+                "${game.moveCount} / ${GameController.MOVE_LIMIT}수",
+                color = when {
+                    game.moveCount >= GameController.MOVE_LIMIT -> Color(0xFFE24A45)
+                    left <= 20 -> Ink.gold
+                    else -> Ink.cream.copy(alpha = 0.92f)
+                },
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
             Text(
                 "AI ${game.level.label}",
                 color = Ink.muted.copy(alpha = 0.9f),
-                fontSize = 10.sp
+                fontSize = 9.sp
             )
             if (game.passStreak > 0) {
                 Text(
                     "한수쉼 ${game.passStreak}회",
                     color = Ink.gold.copy(alpha = 0.9f),
-                    fontSize = 10.sp
+                    fontSize = 9.sp
                 )
             }
         }
