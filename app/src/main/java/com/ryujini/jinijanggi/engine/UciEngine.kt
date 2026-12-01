@@ -13,6 +13,12 @@ import java.util.concurrent.TimeUnit
 data class EngineLine(val move: String, val rank: Int, val scoreCp: Int?)
 
 /**
+ * 엔진이 본 한 판의 형세(수를 둘 차례인 쪽 기준).
+ * [scoreCp] 는 센티폰(100 = 졸 하나), [mateIn] 은 외통수까지 남은 수(음수 = 둘 차례인 쪽이 지는 자리).
+ */
+data class EngineEval(val scoreCp: Int?, val mateIn: Int?)
+
+/**
  * Fairy-Stockfish (janggi 변형) 와 UCI 로 이야기하는 아주 작은 클라이언트.
  *
  * APK 안에는 엔진이 `lib/libjanggi.so` 라는 이름의 실행 파일로 들어갑니다.
@@ -107,6 +113,55 @@ class UciEngine(private val binary: File, private val workDir: File? = null) {
     ): String? {
         val lines = search(fen, skill, multiPv = 1, nodes = null, movetimeMs = movetimeMs, limitStrength = limitStrength, elo = elo)
         return lines.firstOrNull()?.move
+    }
+
+    /**
+     * 지금 판을 얼마나 유리하게 보는지 한 번 평가합니다(AI 기권 판단에 씁니다).
+     * 난이도 설정과 상관없이 **최고 기력**(Skill 20, 제한 없음)으로 짧게 탐색합니다.
+     */
+    fun evaluate(fen: String, movetimeMs: Int = 500): EngineEval? {
+        runCatching {
+            setOption("Skill Level", "20")
+            setOption("UCI_LimitStrength", "false")
+            setOption("MultiPV", "1")
+        }
+        val moves = if (fen.isBlank()) "" else " fen $fen"
+        lastPosition = "position$moves"
+        send(lastPosition)
+        send("go movetime $movetimeMs")
+
+        var cp: Int? = null
+        var mate: Int? = null
+        val deadline = System.currentTimeMillis() + movetimeMs + 8000L
+        while (true) {
+            val left = deadline - System.currentTimeMillis()
+            if (left <= 0) break
+            val line = try {
+                lines.poll(minOf(left, 300L), TimeUnit.MILLISECONDS)
+            } catch (e: InterruptedException) {
+                break
+            } ?: continue
+            if (line.startsWith("bestmove")) break
+            if (!line.startsWith("info")) continue
+            val parts = line.split(" ").filter { it.isNotBlank() }
+            val mpvIdx = parts.indexOf("multipv")
+            if (mpvIdx >= 0 && (parts.getOrNull(mpvIdx + 1)?.toIntOrNull() ?: 1) > 1) continue
+            val scoreIdx = parts.indexOf("score")
+            if (scoreIdx < 0) continue
+            when (parts.getOrNull(scoreIdx + 1)) {
+                "cp" -> {
+                    cp = parts.getOrNull(scoreIdx + 2)?.toIntOrNull()
+                    mate = null
+                }
+
+                "mate" -> {
+                    mate = parts.getOrNull(scoreIdx + 2)?.toIntOrNull()
+                    cp = null
+                }
+            }
+        }
+        if (cp == null && mate == null) return null
+        return EngineEval(cp, mate)
     }
 
     /**

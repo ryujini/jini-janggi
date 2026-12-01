@@ -36,7 +36,12 @@ class StoredGame(
     val moves: List<Move>,
     val timeControlId: String = TimeControl.DEFAULT.id,
     val choClock: PlayerClock? = null,
-    val hanClock: PlayerClock? = null
+    val hanClock: PlayerClock? = null,
+    /**
+     * 저장된 시계 값을 찍은 시각(epoch ms). 앱을 닫아 둔 동안 흐른 시간을 여기서 계산합니다.
+     * 0 이면 예전 저장(시각 없음)이라 흐른 시간을 셈하지 않습니다.
+     */
+    val clockAnchorAt: Long = 0L
 )
 
 object GameStore {
@@ -97,7 +102,8 @@ object GameStore {
         moves: List<Move>,
         timeControlId: String = TimeControl.DEFAULT.id,
         choClock: PlayerClock? = null,
-        hanClock: PlayerClock? = null
+        hanClock: PlayerClock? = null,
+        clockAnchorAt: Long = 0L
     ): String = buildString {
         append(HEADER).append('\n')
         append("mySide=").append(mySide.name).append('\n')
@@ -113,6 +119,7 @@ object GameStore {
         append("time=").append(timeControlId).append('\n')
         append("choClock=").append(clockToText(choClock)).append('\n')
         append("hanClock=").append(clockToText(hanClock)).append('\n')
+        append("clockAt=").append(clockAnchorAt).append('\n')
         append("moves=").append(moves.joinToString(",") { it.uci() })
     }
 
@@ -163,7 +170,8 @@ object GameStore {
             moves = moves,
             timeControlId = map["time"] ?: TimeControl.DEFAULT.id,
             choClock = textToClock(map["choClock"]),
-            hanClock = textToClock(map["hanClock"])
+            hanClock = textToClock(map["hanClock"]),
+            clockAnchorAt = map["clockAt"]?.toLongOrNull() ?: 0L
         )
     }
 

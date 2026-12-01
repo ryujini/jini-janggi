@@ -48,7 +48,7 @@ class HomePreviewTest {
                     game,
                     onStart = {},
                     onResume = {},
-                    onHistory = {},
+                    onHistory = {}, onPuzzles = {},
                     onScrollState = { scrollState = it }
                 )
             }

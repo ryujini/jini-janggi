@@ -38,7 +38,7 @@ class HomeFitTest {
                     GameController(ctx),
                     onStart = {},
                     onResume = {},
-                    onHistory = {},
+                    onHistory = {}, onPuzzles = {},
                     onScrollState = { state = it }
                 )
             }

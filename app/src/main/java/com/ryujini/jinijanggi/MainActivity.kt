@@ -11,11 +11,15 @@ import androidx.compose.runtime.setValue
 import com.google.android.gms.ads.MobileAds
 import com.ryujini.jinijanggi.game.GameController
 import com.ryujini.jinijanggi.game.GameRecord
+import com.ryujini.jinijanggi.game.Puzzle
+import com.ryujini.jinijanggi.game.PuzzleController
 import com.ryujini.jinijanggi.ui.GameScreen
 import com.ryujini.jinijanggi.ui.HistoryScreen
 import com.ryujini.jinijanggi.ui.InterstitialHelper
 import com.ryujini.jinijanggi.ui.JiniJanggiTheme
 import com.ryujini.jinijanggi.ui.MusicPlayer
+import com.ryujini.jinijanggi.ui.PuzzleListScreen
+import com.ryujini.jinijanggi.ui.PuzzlePlayScreen
 import com.ryujini.jinijanggi.ui.ReplayScreen
 import com.ryujini.jinijanggi.ui.SoundFx
 import com.ryujini.jinijanggi.ui.StartScreen
@@ -23,6 +27,7 @@ import com.ryujini.jinijanggi.ui.StartScreen
 class MainActivity : ComponentActivity() {
 
     private lateinit var game: GameController
+    private lateinit var puzzles: PuzzleController
     private lateinit var ads: InterstitialHelper
 
     private sealed interface Screen {
@@ -30,11 +35,14 @@ class MainActivity : ComponentActivity() {
         data object Game : Screen
         data object History : Screen
         data class Replay(val record: GameRecord) : Screen
+        data object Puzzles : Screen
+        data class PuzzlePlay(val puzzle: Puzzle) : Screen
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         game = GameController(this)
+        puzzles = PuzzleController(this)
         ads = InterstitialHelper(this)
         SoundFx.init(this)
         MusicPlayer.init(this, game.bgm)
@@ -54,6 +62,8 @@ class MainActivity : ComponentActivity() {
                         }
                         Screen.History -> Screen.Home
                         is Screen.Replay -> Screen.History
+                        Screen.Puzzles -> Screen.Home
+                        is Screen.PuzzlePlay -> Screen.Puzzles
                         Screen.Home -> Screen.Home
                     }
                 }
@@ -79,6 +89,26 @@ class MainActivity : ComponentActivity() {
                         onBack = { screen = Screen.History }
                     )
 
+                    Screen.Puzzles -> PuzzleListScreen(
+                        controller = puzzles,
+                        onOpen = { p ->
+                            puzzles.start(p)
+                            screen = Screen.PuzzlePlay(p)
+                        },
+                        onBack = { screen = Screen.Home }
+                    )
+
+                    is Screen.PuzzlePlay -> PuzzlePlayScreen(
+                        controller = puzzles,
+                        boardStyle = game.boardStyle,
+                        pieceStyle = game.pieceStyle,
+                        onOpen = { p ->
+                            puzzles.start(p)
+                            screen = Screen.PuzzlePlay(p)
+                        },
+                        onBack = { screen = Screen.Puzzles }
+                    )
+
                     Screen.Home -> StartScreen(
                         game = game,
                         onStart = {
@@ -88,7 +118,8 @@ class MainActivity : ComponentActivity() {
                         onResume = {
                             if (game.resumeGame()) screen = Screen.Game
                         },
-                        onHistory = { screen = Screen.History }
+                        onHistory = { screen = Screen.History },
+                        onPuzzles = { screen = Screen.Puzzles }
                     )
                 }
             }
@@ -109,6 +140,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         game.close()
+        puzzles.close()
         SoundFx.release()
         MusicPlayer.release()
         super.onDestroy()

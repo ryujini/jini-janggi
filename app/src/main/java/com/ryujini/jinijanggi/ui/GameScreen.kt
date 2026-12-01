@@ -4,6 +4,7 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,6 +57,7 @@ import com.ryujini.jinijanggi.game.GameController
 import com.ryujini.jinijanggi.game.Kind
 import com.ryujini.jinijanggi.game.Outcome
 import com.ryujini.jinijanggi.game.PlayerClock
+import com.ryujini.jinijanggi.game.RewardRules
 import com.ryujini.jinijanggi.game.Rules
 import com.ryujini.jinijanggi.game.Side
 import com.ryujini.jinijanggi.game.TimeControl
@@ -69,6 +71,8 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
     val view = LocalView.current
     SideEffect {
         game.haptic = { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
+        // 차가 잡히는 순간처럼 묵직한 진동이 필요할 때
+        game.hapticStrong = { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
     }
     var showInfo by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -78,6 +82,14 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
     // 판이 끝나면 다음에 보여 줄 전면 광고를 미리 불러 둡니다.
     LaunchedEffect(game.status.over) {
         if (game.status.over) ads?.preload()
+    }
+
+    // **이겼을 때는 광고가 나오지 않고, 졌을 때만** 전면 광고가 한 번 나옵니다.
+    LaunchedEffect(game.status.kind) {
+        if (!game.status.over) return@LaunchedEffect
+        if (game.status.outcome(game.mySide) != Outcome.LOSE) return@LaunchedEffect
+        delay(LOSE_AD_DELAY_MS)
+        ads?.showThen { }
     }
 
     // 결과 연출(승리 꽃가루 / 패배 비네팅)을 먼저 보여 주고, 잠시 뒤 결과창을 띄웁니다.
@@ -113,6 +125,23 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
             shake.animateTo(if (i % 2 == 0) 1f else -1f, tween(56, easing = LinearEasing))
         }
         shake.animateTo(0f, tween(90))
+    }
+
+    // 차가 잡히면 판이 여러 조각으로 갈라졌다가(약 0.8초) 다시 원복됩니다.
+    val split = remember { Animatable(0f) }
+    LaunchedEffect(game.splitSeq) {
+        if (game.splitSeq <= 0) return@LaunchedEffect
+        split.snapTo(0f)
+        split.animateTo(
+            1f,
+            animationSpec = keyframes {
+                durationMillis = SPLIT_ANIM_MS.toInt()
+                0f at 0
+                1f at 200 using FastOutSlowInEasing
+                1f at 430
+                0f at SPLIT_ANIM_MS.toInt() using FastOutSlowInEasing
+            }
+        )
     }
 
     Box(
@@ -167,6 +196,8 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                     boardStyle = game.boardStyle,
                     pieceStyle = game.pieceStyle,
                     anim = animUi,
+                    split = split.value,
+                    splitEvent = game.splitSeq,
                     onTap = { game.onSquare(it) },
                     modifier = Modifier
                         .size(boardW, boardH)
@@ -221,7 +252,7 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                 )
             },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(game.status.detail, color = Ink.muted, fontSize = 14.sp)
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -237,16 +268,38 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                         color = Ink.muted.copy(alpha = 0.8f),
                         fontSize = 12.sp
                     )
+                    val outcome = game.status.outcome(game.mySide)
+                    if (game.autoMode) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "자동 급수 " + (game.autoState?.summary ?: ""),
+                            color = Ink.gold,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (game.autoLevelNotice.isNotEmpty()) {
+                            Text(game.autoLevelNotice, color = Ink.gold, fontSize = 12.sp)
+                        }
+                    }
+                    if (outcome == Outcome.WIN) {
+                        Spacer(Modifier.height(8.dp))
+                        RewardPhotoThumb(game.reward, 128.dp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "사진 ${RewardRules.currentPhoto(game.reward) + 1}/${RewardRules.PHOTO_COUNT} · ${RewardRules.stepLabel(game.reward)}" +
+                                if (RewardRules.allDone(game.reward)) " · 모두 완성!"
+                                else " · 한 판 더 이기면 한 칸 더 공개",
+                            color = Ink.muted,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp
+                        )
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { ads?.showThen { onLeave() } ?: onLeave() }) {
+                // 광고는 이긴 판이 아닌 **패배한 판**에서 이미 나왔습니다.
+                TextButton(onClick = { onLeave() }) {
                     Text("새 대국", color = Ink.gold)
-                }
-            },
-            dismissButton = {
-                if (game.canUndo) {
-                    TextButton(onClick = { game.undo() }) { Text("무르기", color = Ink.muted) }
                 }
             }
         )
@@ -288,6 +341,12 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
 }
 
 /* ------------------------------------------------------------ 장군! 배너 */
+
+/** 진 판이 끝나고 전면 광고가 뜨기까지의 여유(결과 연출을 먼저 보여 줍니다). */
+private const val LOSE_AD_DELAY_MS = 1600L
+
+/** 차가 잡힐 때 판이 쪼개졌다 원복되는 시간(ms). */
+private const val SPLIT_ANIM_MS = 800L
 
 @Composable
 private fun CheckBanner(seq: Int) {
@@ -581,9 +640,10 @@ private fun ScoreBar(game: GameController) {
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                "AI ${game.level.label}",
-                color = Ink.muted.copy(alpha = 0.9f),
-                fontSize = 9.sp
+                if (game.autoMode) "자동 " + (game.autoState?.summary ?: "급수") else "AI ${game.level.label}",
+                color = if (game.autoMode) Ink.gold.copy(alpha = 0.92f) else Ink.muted.copy(alpha = 0.9f),
+                fontSize = 9.sp,
+                maxLines = 1
             )
             if (game.passStreak > 0) {
                 Text(
@@ -800,7 +860,6 @@ private fun ActionBar(game: GameController, onResign: () -> Unit) {
             .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        ActionButton("무르기", game.canUndo) { game.undo() }
         ActionButton("한수쉼", game.canPass) { game.pass() }
         ActionButton(
             label = if (game.hintShowing) "힌트 끄기" else "힌트",

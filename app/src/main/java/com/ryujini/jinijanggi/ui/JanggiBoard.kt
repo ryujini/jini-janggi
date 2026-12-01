@@ -86,6 +86,10 @@ fun JanggiBoardView(
     boardStyle: BoardStyle = BoardStyle.PRESSED_WOOD,
     pieceStyle: PieceStyle = PieceStyle.IVORY_3D,
     anim: MoveAnimationUi? = null,
+    /** 차가 잡힐 때의 판 쪼개짐 정도(0 = 원래대로, 1 = 최대로 갈라짐). */
+    split: Float = 0f,
+    /** 쪼개짐 연출이 시작될 때마다 늘어나는 신호(조각 모양을 새로 만드는 씨앗). */
+    splitEvent: Int = 0,
     onTap: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -108,6 +112,9 @@ fun JanggiBoardView(
     val targetColor = if (onDark) Color(0xFFFF8F4D) else Color(0xFFE2551B)
     val pickColor = targetColor
 
+    // 차가 잡힐 때 찍어 두는 판 그림(연출 한 번에 한 장).
+    val splitCache = remember { SplitImageCache() }
+
     Canvas(
         modifier = modifier.pointerInput(userSide, board) {
             detectTapGestures { point ->
@@ -118,84 +125,175 @@ fun JanggiBoardView(
         }
     ) {
         val geo = Geo(size.width, size.height)
-        drawBoardWood(geo, boardStyle, wood)
-        drawGrid(geo, boardStyle)
-        drawPalaces(geo, boardStyle)
-        drawFlowerDots(geo, boardStyle)
-        drawLastMoveUnder(geo, boardStyle, lastMove, userSide)
-        if (hint != null && !hint.isPass) drawHint(geo, hint, userSide)
 
-        // 선택한 알의 발광 — 사진처럼 알 둘레로 파란 빛이 번지게
-        if (selected != null) {
-            val c = geo.point(Rules.xOf(selected), Rules.yOf(selected), userSide)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFF3D7BFF).copy(alpha = 0.50f),
-                        Color(0xFF3D7BFF).copy(alpha = 0.22f),
-                        Color(0x00000000)
+        // 판을 그리는 한 벌의 그림 — 평소에는 화면에 바로, 쪼개질 때는 그림 한 장으로 찍어 둡니다.
+        val scene: DrawScope.() -> Unit = {
+            drawBoardWood(geo, boardStyle, wood)
+            drawGrid(geo, boardStyle)
+            drawPalaces(geo, boardStyle)
+            drawFlowerDots(geo, boardStyle)
+            drawLastMoveUnder(geo, boardStyle, lastMove, userSide)
+            if (hint != null && !hint.isPass) drawHint(geo, hint, userSide)
+
+            // 선택한 알의 발광 — 사진처럼 알 둘레로 파란 빛이 번지게
+            if (selected != null) {
+                val c = geo.point(Rules.xOf(selected), Rules.yOf(selected), userSide)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF3D7BFF).copy(alpha = 0.50f),
+                            Color(0xFF3D7BFF).copy(alpha = 0.22f),
+                            Color(0x00000000)
+                        ),
+                        center = c,
+                        radius = geo.cell * 1.02f
                     ),
-                    center = c,
-                    radius = geo.cell * 1.02f
-                ),
-                radius = geo.cell * 1.02f,
-                center = c
+                    radius = geo.cell * 1.02f,
+                    center = c
+                )
+                if (!boardStyle.photo) {
+                    drawCircle(Ink.gold.copy(alpha = 0.85f), geo.cell * 0.545f, c, style = Stroke(geo.cell * 0.05f))
+                    drawCircle(Color(0xFF8FB6FF).copy(alpha = 0.55f), geo.cell * 0.60f, c, style = Stroke(geo.cell * 0.022f))
+                }
+            }
+
+            val animTo = anim?.let { Rules.index(it.move.tx, it.move.ty) } ?: -1
+            val animating = anim != null && anim.progress < 1f
+
+            drawPieces(
+                geo = geo,
+                board = board,
+                selected = selected,
+                userSide = userSide,
+                targets = targetIndexes,
+                pieceStyle = pieceStyle,
+                sprites = sprites,
+                pickColor = pickColor,
+                skipIndex = if (animating) animTo else -1
             )
-            if (!boardStyle.photo) {
-                drawCircle(Ink.gold.copy(alpha = 0.85f), geo.cell * 0.545f, c, style = Stroke(geo.cell * 0.05f))
-                drawCircle(Color(0xFF8FB6FF).copy(alpha = 0.55f), geo.cell * 0.60f, c, style = Stroke(geo.cell * 0.022f))
+
+            // 미끄러져 가는 알
+            if (animating && anim != null) {
+                val t = easeInOut(anim.progress)
+                val from = geo.point(anim.move.fx, anim.move.fy, userSide)
+                val to = geo.point(anim.move.tx, anim.move.ty, userSide)
+                val pos = Offset(
+                    from.x + (to.x - from.x) * t,
+                    from.y + (to.y - from.y) * t - kotlin.math.sin(Math.PI * t).toFloat() * geo.cell * 0.09f
+                )
+                if (anim.captured != null) {
+                    drawPiece(geo, anim.captured, to, geo.cell, pieceStyle, sprites, alpha = (1f - t) * 0.7f)
+                }
+                drawPiece(geo, anim.piece, pos, geo.cell, pieceStyle, sprites)
+            }
+
+            // 직전 수 표시는 알 뒤쪽의 은은한 원형 후광으로만 남깁니다(굵은 테 없음).
+
+            // 장군 표시
+            if (checkIndex >= 0) {
+                val c = geo.point(Rules.xOf(checkIndex), Rules.yOf(checkIndex), userSide)
+                val r = geo.cell * (0.52f + 0.06f * pulse)
+                drawCircle(
+                    Color(0xFFE24A45).copy(alpha = 0.22f + 0.45f * pulse),
+                    r,
+                    c,
+                    style = Stroke(width = geo.cell * 0.055f)
+                )
             }
         }
 
-        val animTo = anim?.let { Rules.index(it.move.tx, it.move.ty) } ?: -1
-        val animating = anim != null && anim.progress < 1f
-
-        drawPieces(
-            geo = geo,
-            board = board,
-            selected = selected,
-            userSide = userSide,
-            targets = targetIndexes,
-            pieceStyle = pieceStyle,
-            sprites = sprites,
-            pickColor = pickColor,
-            skipIndex = if (animating) animTo else -1
-        )
-
-        // 미끄러져 가는 알
-        if (animating && anim != null) {
-            val t = easeInOut(anim.progress)
-            val from = geo.point(anim.move.fx, anim.move.fy, userSide)
-            val to = geo.point(anim.move.tx, anim.move.ty, userSide)
-            val pos = Offset(
-                from.x + (to.x - from.x) * t,
-                from.y + (to.y - from.y) * t - kotlin.math.sin(Math.PI * t).toFloat() * geo.cell * 0.09f
-            )
-            if (anim.captured != null) {
-                drawPiece(geo, anim.captured, to, geo.cell, pieceStyle, sprites, alpha = (1f - t) * 0.7f)
+        // 차가 잡힌 순간 — 판을 그림 한 장으로 찍어 조각내어 갈라졌다가 붙입니다.
+        if (split > 0.002f) {
+            val key = "$splitEvent|${size.width.toInt()}x${size.height.toInt()}|${boardStyle.name}|${pieceStyle.name}"
+            var shot = splitCache.get(key)
+            if (shot == null) {
+                shot = captureScene(scene)
+                splitCache.put(key, shot)
             }
-            drawPiece(geo, anim.piece, pos, geo.cell, pieceStyle, sprites)
+            drawSplitShards(shot, split, splitEvent, geo)
+            return@Canvas
         }
 
-        // 직전 수 표시는 알 뒤쪽의 은은한 원형 후광으로만 남깁니다(굵은 테 없음).
-
-        // 장군 표시
-        if (checkIndex >= 0) {
-            val c = geo.point(Rules.xOf(checkIndex), Rules.yOf(checkIndex), userSide)
-            val r = geo.cell * (0.52f + 0.06f * pulse)
-            drawCircle(
-                Color(0xFFE24A45).copy(alpha = 0.22f + 0.45f * pulse),
-                r,
-                c,
-                style = Stroke(width = geo.cell * 0.055f)
-            )
-        }
+        scene()
     }
 }
 
 private fun easeInOut(t: Float): Float {
     val x = t.coerceIn(0f, 1f)
     return x * x * (3f - 2f * x)
+}
+
+/* ---------------- 차가 잡힐 때 판 쪼개짐 ---------------- */
+
+/** 쪼개짐 연출에 쓸 판 그림 한 장을 기억해 둡니다(연출마다 한 번만 그림). */
+private class SplitImageCache {
+    private var key: String = ""
+    private var image: ImageBitmap? = null
+
+    fun get(key: String): ImageBitmap? = if (this.key == key) image else null
+
+    fun put(key: String, shot: ImageBitmap) {
+        this.key = key
+        this.image = shot
+    }
+}
+
+/** 지금 판을 그대로 그림 한 장(ImageBitmap)으로 찍습니다. */
+private fun DrawScope.captureScene(scene: DrawScope.() -> Unit): ImageBitmap {
+    val w = size.width.roundToInt().coerceAtLeast(1)
+    val h = size.height.roundToInt().coerceAtLeast(1)
+    val image = ImageBitmap(w, h)
+    val canvas = androidx.compose.ui.graphics.Canvas(image)
+    androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
+        density = this,
+        layoutDirection = layoutDirection,
+        canvas = canvas,
+        size = Size(w.toFloat(), h.toFloat())
+    ) {
+        scene()
+    }
+    return image
+}
+
+/**
+ * 찍어 둔 판 그림을 3×4 조각으로 잘라, 조각마다 조금씩 밖으로 밀어 갈라지게 그립니다.
+ * [split] 이 0 이면 원래대로, 1 이면 가장 크게 벌어진 모습입니다.
+ */
+private fun DrawScope.drawSplitShards(image: ImageBitmap, split: Float, seed: Int, geo: Geo) {
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return
+    val cols = 3
+    val rows = 4
+    val rnd = Random(seed * 7919 + 17)
+    val maxShift = geo.cell * 0.46f
+    for (r in 0 until rows) {
+        for (c in 0 until cols) {
+            val srcX = (c * w / cols).roundToInt()
+            val srcY = (r * h / rows).roundToInt()
+            val srcW = ((c + 1) * w / cols).roundToInt() - srcX
+            val srcH = ((r + 1) * h / rows).roundToInt() - srcY
+            if (srcW <= 0 || srcH <= 0) continue
+            // 가운데에서 먼 조각일수록 크게, 조각마다 방향은 제각각.
+            val cx = (c + 0.5f) / cols - 0.5f
+            val cy = (r + 0.5f) / rows - 0.5f
+            val dx = (cx * 2.2f + (rnd.nextFloat() - 0.5f) * 0.9f) * maxShift * split
+            val dy = (cy * 2.2f + (rnd.nextFloat() - 0.5f) * 0.9f) * maxShift * split
+            drawImage(
+                image = image,
+                srcOffset = IntOffset(srcX, srcY),
+                srcSize = IntSize(srcW, srcH),
+                dstOffset = IntOffset((srcX + dx).roundToInt(), (srcY + dy).roundToInt()),
+                dstSize = IntSize(srcW, srcH),
+                filterQuality = FilterQuality.Low
+            )
+        }
+    }
+    // 갈라진 자리에서 번지는 먼지 빛
+    val a = (0.10f * split).coerceIn(0f, 0.25f)
+    if (a > 0.01f) {
+        drawRect(Color(0xFFF0DCB4).copy(alpha = a))
+    }
 }
 
 /* ---------------- 판 그리기 ---------------- */

@@ -23,6 +23,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -57,6 +58,7 @@ import com.ryujini.jinijanggi.game.Charim
 import com.ryujini.jinijanggi.game.GameController
 import com.ryujini.jinijanggi.game.Kind
 import com.ryujini.jinijanggi.game.Level
+import com.ryujini.jinijanggi.game.RewardProgress
 import com.ryujini.jinijanggi.game.Side
 import com.ryujini.jinijanggi.game.TimeControl
 
@@ -73,10 +75,13 @@ fun StartScreen(
     onStart: () -> Unit,
     onResume: () -> Unit,
     onHistory: () -> Unit,
+    onPuzzles: () -> Unit,
     onScrollState: (ScrollState) -> Unit = {}
 ) {
     var showInfo by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showAutoSetup by remember { mutableStateOf(false) }
+    var showReward by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
     // 화면에 다 들어오면 maxValue 가 0 — 미리보기 테스트가 스크롤 필요 여부를 확인합니다.
     SideEffect { onScrollState(scroll) }
@@ -131,7 +136,11 @@ fun StartScreen(
                     ) {
                         Column(Modifier.weight(1f)) {
                             SectionTitle("AI 급수")
-                            LevelDropdown(game, compact = true)
+                            LevelDropdown(
+                                game = game,
+                                compact = true,
+                                onNeedAutoSetup = { showAutoSetup = true }
+                            )
                         }
                         Column(Modifier.weight(1.16f)) {
                             SectionTitle("대국 시간")
@@ -140,14 +149,14 @@ fun StartScreen(
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        levelCaption(game.level),
-                        color = Ink.muted,
+                        if (game.autoConfigured) game.autoSummary else levelCaption(game.level),
+                        color = if (game.autoConfigured) Ink.gold else Ink.muted,
                         fontSize = 9.5.sp,
                         lineHeight = 12.sp,
                         maxLines = 1
                     )
                     Text(
-                        game.level.blurb,
+                        if (game.autoConfigured) "자동 급수 · 5승 승급 / 5패 누적 강등" else game.level.blurb,
                         color = Ink.gold.copy(alpha = 0.85f),
                         fontSize = 9.5.sp,
                         lineHeight = 12.sp,
@@ -179,15 +188,32 @@ fun StartScreen(
             BottomActionBar(
                 hasSaved = game.hasSaved,
                 historyCount = game.records.size,
+                reward = game.reward,
                 onStart = onStart,
                 onResume = onResume,
-                onHistory = onHistory
+                onHistory = onHistory,
+                onPuzzles = onPuzzles,
+                onRewards = { showReward = true }
             )
         }
     }
 
     if (showInfo) {
         InfoDialog(onClose = { showInfo = false })
+    }
+
+    if (showReward) {
+        RewardGalleryDialog(progress = game.reward, onClose = { showReward = false })
+    }
+
+    if (showAutoSetup) {
+        AutoLevelStartDialog(
+            onPick = { grade ->
+                game.lockAutoStartGrade(grade)
+                showAutoSetup = false
+            },
+            onClose = { showAutoSetup = false }
+        )
     }
 
     if (showSettings) {
@@ -442,9 +468,14 @@ private fun octagonPath(c: Offset, r: Float): Path {
 /* ------------------------------------------------------------ 급수 */
 
 @Composable
-private fun LevelDropdown(game: GameController, compact: Boolean = false) {
+private fun LevelDropdown(
+    game: GameController,
+    compact: Boolean = false,
+    onNeedAutoSetup: () -> Unit = {}
+) {
     var expanded by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
+    val shown = if (game.autoMode) "자동 " + (game.autoState?.grade ?: "") else game.level.label
     Box {
         Row(
             modifier = Modifier
@@ -459,8 +490,8 @@ private fun LevelDropdown(game: GameController, compact: Boolean = false) {
         ) {
             if (compact) {
                 Text(
-                    game.level.label,
-                    color = Ink.cream,
+                    shown,
+                    color = if (game.autoMode) Ink.gold else Ink.cream,
                     fontSize = 14.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -470,14 +501,14 @@ private fun LevelDropdown(game: GameController, compact: Boolean = false) {
             } else {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        game.level.label,
-                        color = Ink.cream,
+                        shown,
+                        color = if (game.autoMode) Ink.gold else Ink.cream,
                         fontSize = 14.sp,
                         lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        "18급부터 9단까지 27단계",
+                        "자동 · 18급부터 9단까지 27단계",
                         color = Ink.muted,
                         fontSize = 10.sp,
                         lineHeight = 12.sp
@@ -493,6 +524,43 @@ private fun LevelDropdown(game: GameController, compact: Boolean = false) {
                 .heightIn(max = 360.dp)
                 .background(Ink.card)
         ) {
+            // 자동 급수 — 처음 누를 때만 시작 급수를 정합니다(그 뒤로는 잠김).
+            DropdownMenuItem(
+                text = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "자동",
+                            color = if (game.autoMode) Ink.gold else Ink.cream,
+                            fontSize = 14.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = if (game.autoMode) FontWeight.Bold else FontWeight.Normal,
+                            modifier = Modifier.width(44.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Column {
+                            Text(
+                                if (game.autoConfigured) game.autoSummary else "5승 승급 · 5패 누적 강등",
+                                color = if (game.autoMode) Ink.cream else Ink.muted,
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
+                                maxLines = 2
+                            )
+                            Text(
+                                if (game.autoConfigured) "시작 급수 ${game.autoStartGrade} · 변경 불가"
+                                else "처음 한 번만 시작 급수를 정합니다",
+                                color = Ink.muted.copy(alpha = 0.75f),
+                                fontSize = 9.sp,
+                                lineHeight = 11.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                },
+                onClick = {
+                    expanded = false
+                    if (!game.requestAutoLevel()) onNeedAutoSetup()
+                }
+            )
             Level.ALL.forEach { l ->
                 DropdownMenuItem(
                     text = {
@@ -600,9 +668,12 @@ private fun TimeChip(tc: TimeControl, selected: Boolean, modifier: Modifier = Mo
 private fun BottomActionBar(
     hasSaved: Boolean,
     historyCount: Int,
+    reward: RewardProgress,
     onStart: () -> Unit,
     onResume: () -> Unit,
-    onHistory: () -> Unit
+    onHistory: () -> Unit,
+    onPuzzles: () -> Unit,
+    onRewards: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -660,7 +731,110 @@ private fun BottomActionBar(
                 )
             }
         }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = onPuzzles,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, Ink.gold.copy(alpha = 0.55f)),
+                contentPadding = PaddingValues(0.dp)
+            ) {
+                Text("사활 문제", color = Ink.gold, fontSize = 14.sp, lineHeight = 16.sp)
+            }
+            OutlinedButton(
+                onClick = onRewards,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, Ink.chipBorder),
+                contentPadding = PaddingValues(0.dp)
+            ) {
+                RewardBadge(progress = reward)
+            }
+        }
     }
+}
+
+/** 자동 급수의 시작 급수를 **처음 한 번만** 고르는 창. */
+@Composable
+private fun AutoLevelStartDialog(onPick: (String) -> Unit, onClose: () -> Unit) {
+    var chosen by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = Ink.card,
+        titleContentColor = Ink.cream,
+        textContentColor = Ink.muted,
+        title = {
+            Text(
+                "자동 급수 시작",
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    "시작 급수를 고르세요. **한 번 정하면 바꿀 수 없습니다.**\n" +
+                        "5승을 쌓으면 한 급수 올라가고, 5패가 쌓이면 한 급수 내려갑니다.",
+                    color = Ink.muted,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 280.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Level.ALL.chunked(3).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            row.forEach { l ->
+                                val picked = chosen == l.grade
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(32.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(if (picked) Ink.gold else Ink.chipFill)
+                                        .border(
+                                            1.dp,
+                                            if (picked) Ink.gold else Ink.chipBorder,
+                                            RoundedCornerShape(9.dp)
+                                        )
+                                        .clickable { chosen = l.grade },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        l.grade,
+                                        color = if (picked) Ink.onAccent else Ink.cream,
+                                        fontSize = 12.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                        Spacer(Modifier.height(5.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { chosen?.let(onPick) },
+                enabled = chosen != null
+            ) {
+                Text("이 급수로 시작 (변경 불가)", color = if (chosen != null) Ink.gold else Ink.muted)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onClose) { Text("취소", color = Ink.muted) }
+        }
+    )
 }
 
 /* ------------------------------------------------------------ 작은 조각들 */

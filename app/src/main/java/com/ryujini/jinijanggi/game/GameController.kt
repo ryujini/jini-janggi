@@ -98,6 +98,8 @@ class GameController(context: Context) {
     }
 
     fun selectLevel(l: Level) {
+        // 급수를 직접 고르면 자동 급수는 꺼집니다.
+        autoMode = false
         level = l
         save()
     }
@@ -137,6 +139,83 @@ class GameController(context: Context) {
         save()
         MusicPlayer.select(track)
     }
+
+    /* ---------- 자동 급수 ---------- */
+
+    /** 자동 급수를 쓰는 중인가. */
+    var autoMode by mutableStateOf(false)
+        private set
+
+    /** 최초 1회 정한 시작 급수. 한 번 정하면 잠깁니다(변경 불가). */
+    var autoStartGrade by mutableStateOf<String?>(null)
+        private set
+
+    /** 지금 자동 급수와 누적 승패. */
+    var autoState by mutableStateOf<AutoLevelState?>(null)
+        private set
+
+    /** 이번 판에서 승급·강등이 있었는지 결과창에 보여 줄 한 줄. */
+    var autoLevelNotice by mutableStateOf("")
+        private set
+
+    /** 시작 급수를 이미 정했는가. */
+    val autoConfigured: Boolean get() = autoStartGrade != null
+
+    /** 홈·대국 화면에 늘 보여 줄 한 줄: "자동 8급 · 2/5승 · 1/5패". */
+    val autoSummary: String
+        get() {
+            val start = autoStartGrade
+            val st = autoState
+            return when {
+                start == null -> "자동 · 시작 급수 미설정"
+                st == null -> "자동 $start · 0/5승 · 0/5패"
+                else -> "자동 ${st.summary}"
+            }
+        }
+
+    /**
+     * '자동'을 골랐을 때 부릅니다.
+     * 시작 급수를 아직 정하지 않았으면 false 를 돌려주고, 화면이 시작 급수 입력창을 띄웁니다.
+     */
+    fun requestAutoLevel(): Boolean {
+        val start = autoStartGrade ?: return false
+        autoMode = true
+        val st = autoState ?: AutoLevelRules.initial(start)
+        autoState = st
+        level = Level.byGrade(st.grade)
+        save()
+        return true
+    }
+
+    /**
+     * 자동 급수의 시작 급수를 **처음 한 번만** 정합니다. 그 뒤로는 아무리 눌러도 바뀌지 않습니다.
+     */
+    fun lockAutoStartGrade(grade: String) {
+        if (autoStartGrade != null) return
+        autoStartGrade = grade
+        val st = AutoLevelRules.initial(grade)
+        autoState = st
+        autoMode = true
+        level = Level.byGrade(st.grade)
+        autoLevelNotice = ""
+        save()
+    }
+
+    /* ---------- 5승 사진 보상 ---------- */
+
+    /** 보상 사진 진행도(사진 3장 · 한 장당 5칸). */
+    var reward by mutableStateOf(RewardRules.INITIAL)
+        private set
+
+    /** 한 판 이겨서 보상 칸이 늘었음을 화면에 알리는 신호. */
+    var rewardSeq by mutableStateOf(0)
+        private set
+
+    /* ---------- 차가 잡힐 때 판 쪼개짐 ---------- */
+
+    /** 차(車)가 잡힐 때마다 하나씩 늘어납니다. 화면이 판 쪼개짐 연출을 띄우는 신호. */
+    var splitSeq by mutableStateOf(0)
+        private set
 
     /* ---------- AI 엔진 ---------- */
 
@@ -258,6 +337,12 @@ class GameController(context: Context) {
     private var clockJob: Job? = null
     private var lastTickSecond = mapOf(Side.CHO to -1, Side.HAN to -1)
 
+    /** 저장된 시계 값을 찍은 시각(epoch ms). 이 시각부터 흐른 시간을 시계에서 깎습니다. */
+    private var clockAnchorAt = 0L
+
+    /** AI 가 "희망 없다"는 평가를 연속으로 받은 횟수. */
+    private var aiHopelessStreak = 0
+
     /* ---------- 대국이력 ---------- */
 
     var records by mutableStateOf<List<GameRecord>>(emptyList())
@@ -286,11 +371,13 @@ class GameController(context: Context) {
     /** 화면이 진동을 울릴 수 있게 연결해 주는 자리. */
     var haptic: (() -> Unit)? = null
 
+    /** 차가 잡히는 순간처럼 좀 더 묵직한 진동이 필요할 때 화면이 연결해 주는 자리. */
+    var hapticStrong: (() -> Unit)? = null
+
     /** 지금까지 둔 수(양쪽 모두). 전광판의 `42 / 200수` 가 이 값입니다. */
     var moveCount by mutableStateOf(0)
         private set
 
-    private val history = ArrayList<StoredSnapshot>()
     private val moves = ArrayList<Move>()
 
     /** 같은 판면의 반복(연속 장군 금지·3회 동수 무승부)을 세는 곳. */
@@ -315,9 +402,6 @@ class GameController(context: Context) {
     val canPass: Boolean
         get() = inGame && !status.over && !thinking && turn == mySide && !Rules.inCheck(board, turn)
 
-    val canUndo: Boolean
-        get() = inGame && !thinking && history.any { it.turn == mySide }
-
     val canHint: Boolean
         get() = inGame && !status.over && !thinking && turn == mySide
 
@@ -331,7 +415,6 @@ class GameController(context: Context) {
     fun startGame() {
         generation++
         recordedGeneration = generation
-        history.clear()
         moves.clear()
         board = Board.initial(myCharim, aiCharim)
         turn = Side.CHO
@@ -353,6 +436,8 @@ class GameController(context: Context) {
         choClock = PlayerClock.fresh(timeControl)
         hanClock = PlayerClock.fresh(timeControl)
         lastTickSecond = mapOf(Side.CHO to -1, Side.HAN to -1)
+        clockAnchorAt = System.currentTimeMillis()
+        autoLevelNotice = ""
         repetition.reset(board, turn)
         clearSaved()
         startClock()
@@ -388,8 +473,6 @@ class GameController(context: Context) {
         passStreak = g.passStreak
         choCaptured = g.choCaptured
         hanCaptured = g.hanCaptured
-        history.clear()
-        history.addAll(g.history)
         moves.clear()
         moves.addAll(g.moves)
         moveCount = moves.size
@@ -408,7 +491,17 @@ class GameController(context: Context) {
         choClock = g.choClock ?: PlayerClock.fresh(timeControl)
         hanClock = g.hanClock ?: PlayerClock.fresh(timeControl)
         lastTickSecond = mapOf(Side.CHO to -1, Side.HAN to -1)
+        clockAnchorAt = System.currentTimeMillis()
         save()
+        // 앱을 내리거나 완전히 닫아 둔 사이에 흐른 시간만큼 시계를 깎습니다.
+        val anchor = g.clockAnchorAt
+        val now = System.currentTimeMillis()
+        if (anchor in 1 until now) applyElapsed(turn, now - anchor)
+        // 닫아 둔 사이에 시간을 다 써서 이미 시간패로 끝난 판이면 그 결과를 그대로 보여 줍니다.
+        if (status.over) {
+            updateCheck(silent = true)
+            return true
+        }
         startClock()
         updateCheck(silent = true)
         scope.launch { getEngine() }
@@ -461,45 +554,6 @@ class GameController(context: Context) {
     fun pass() {
         if (!canPass) return
         doPass(mySide)
-    }
-
-    fun undo() {
-        if (!canUndo) return
-        generation++
-        recordedGeneration = generation
-        val h = ArrayList(history)
-        var restored: StoredSnapshot? = null
-        while (h.isNotEmpty()) {
-            val s = h.removeAt(h.size - 1)
-            if (s.turn == mySide) {
-                restored = s
-                break
-            }
-        }
-        val r = restored ?: return
-        history.clear()
-        history.addAll(h)
-        board = r.board
-        turn = r.turn
-        lastMove = r.lastMove
-        passStreak = r.passStreak
-        choCaptured = r.choCaptured
-        hanCaptured = r.hanCaptured
-        status = GameStatus.PLAYING
-        selected = null
-        legalTargets = emptyList()
-        hint = null
-        thinking = false
-        anim = null
-        // 되돌린 자리 이후의 수를 기록에서도 지웁니다(무르기 여러 번 해도 어긋나지 않게).
-        while (moves.size > history.size) moves.removeAt(moves.size - 1)
-        moveCount = moves.size
-        repetition.trim(moves.size)
-        notice = "무르기 했습니다"
-        inGame = true
-        startClock()
-        updateCheck(silent = true)
-        persistGame()
     }
 
     fun resign() {
@@ -564,7 +618,6 @@ class GameController(context: Context) {
             return
         }
         val victim = board.at(m.tx, m.ty)
-        history.add(StoredSnapshot(board, turn, lastMove, passStreak, choCaptured, hanCaptured))
         val mover = board.at(m.fx, m.fy)
         board = board.moved(m)
         if (victim != null) {
@@ -591,11 +644,14 @@ class GameController(context: Context) {
         val sound = soundOn
         val hit = victim != null
         val soundStyle = pieceSound
+        // 차(車)가 잡히면 판이 쪼개지는 연출을 울립니다.
+        val chariotFell = victim?.kind == Kind.CHARIOT
+        if (chariotFell) splitSeq += 1
         scope.launch {
             // 알이 미끄러져 도착한 뒤에 소리가 나도록 맞춥니다.
             delay(ANIM_MS)
             SoundFx.move(sound, hit, soundStyle)
-            haptic?.invoke()
+            if (chariotFell) (hapticStrong ?: haptic)?.invoke() else haptic?.invoke()
         }
         // 외통수로 끝나는 마지막 수에는 '장군!' 연출을 울리지 않습니다.
         // 대국이 끝났는지 먼저 판단하고, 아직 이어지는 판에서만 장군을 알립니다.
@@ -612,7 +668,6 @@ class GameController(context: Context) {
         val king = board.kingSquare(side)
         val kx = if (king >= 0) Rules.xOf(king) else 4
         val ky = if (king >= 0) Rules.yOf(king) else 1
-        history.add(StoredSnapshot(board, turn, lastMove, passStreak, choCaptured, hanCaptured))
         val mv = Move.pass(kx, ky)
         moves.add(mv)
         moveCount = moves.size
@@ -716,7 +771,39 @@ class GameController(context: Context) {
         if (recordedGeneration == generation) {
             recordGame(st)
             recordedGeneration = -1
+            applyResultRewards(st)
         }
+    }
+
+    /**
+     * 한 판이 끝나면 자동 급수와 5승 사진 보상을 반영합니다.
+     * 대국이력 기록과 마찬가지로 한 판에 한 번만 실행됩니다.
+     */
+    private fun applyResultRewards(st: GameStatus) {
+        val outcome = st.outcome(mySide)
+        if (outcome == Outcome.WIN) {
+            reward = RewardRules.onWin(reward)
+            rewardSeq += 1
+            prefs.edit().putString(KEY_REWARD, RewardRules.encode(reward)).apply()
+        }
+        val previous = autoState
+        if (!autoMode || previous == null || outcome == Outcome.DRAW) {
+            // 무승부는 자동 급수의 승·패 어느 쪽에도 세지 않습니다.
+            autoLevelNotice = ""
+            return
+        }
+        val change = AutoLevelRules.apply(previous, outcome)
+        autoState = change.state
+        level = Level.byGrade(change.state.grade)
+        autoLevelNotice = when {
+            change.steps > 0 -> "자동 급수 승급! ${previous.grade} → ${change.state.grade}"
+            change.steps < 0 -> "자동 급수 강등 · ${previous.grade} → ${change.state.grade}"
+            else -> ""
+        }
+        prefs.edit()
+            .putString("autoState", AutoLevelRules.encode(change.state))
+            .putString("level", level.grade)
+            .apply()
     }
 
     private fun recordGame(st: GameStatus) {
@@ -760,50 +847,57 @@ class GameController(context: Context) {
     }
 
     /** 앱이 뒤로 갈 때 시계를 멈추고, 돌아오면 이어 갑니다. */
-    fun pauseClock() = stopClock()
+    fun pauseClock() {
+        stopClock()
+        if (!inGame || status.over) return
+        // 지금 시각과 지금 시계를 함께 저장해 둡니다.
+        clockAnchorAt = System.currentTimeMillis()
+        persistGame()
+    }
 
+    /**
+     * 앱으로 돌아왔을 때 — 그동안 흐른 **실제 시간**만큼 시계를 깎고 다시 돌립니다.
+     * 창을 내리거나 앱을 완전히 닫아 두었더라도 시간은 그대로 흐릅니다.
+     */
     fun resumeClock() {
-        if (inGame && !status.over) startClock()
+        if (!inGame || status.over) return
+        val now = System.currentTimeMillis()
+        val anchor = clockAnchorAt
+        clockAnchorAt = now
+        if (anchor in 1 until now) applyElapsed(turn, now - anchor)
+        if (status.over) return
+        startClock()
     }
 
     private fun advanceClock(dt: Long) {
         if (timeControl.unlimited) return
         val side = turn
+        applyElapsed(side, dt)
+        if (status.over) return
         val c = clockOf(side)
-        var main = c.mainMs
-        var inByo = c.inByoyomi
-        var byoMs = c.byoyomiMs
-        var byoLeft = c.byoyomiLeft
-
-        if (!inByo) {
-            main -= dt
-            if (main <= 0L) {
-                inByo = true
-                byoMs = (timeControl.byoyomiMs + main).coerceIn(1L, timeControl.byoyomiMs)
-                main = 0L
-            }
-        } else {
-            byoMs -= dt
-            if (byoMs <= 0L) {
-                byoLeft -= 1
-                if (byoLeft <= 0) {
-                    setClock(side, PlayerClock(0L, 0, 0L, true))
-                    onTimeOut(side)
-                    return
-                }
-                byoMs = timeControl.byoyomiMs
-                lastTickSecond = lastTickSecond + (side to -1)
-            }
-        }
-        setClock(side, PlayerClock(main, byoLeft, byoMs, inByo))
-
-        if (inByo) {
-            val sec = ((byoMs + 999) / 1000).toInt()
+        if (c.inByoyomi) {
+            val sec = ((c.byoyomiMs + 999) / 1000).toInt()
             if (sec in 1..10 && lastTickSecond[side] != sec) {
                 lastTickSecond = lastTickSecond + (side to sec)
                 SoundFx.tick(soundOn)
             }
         }
+    }
+
+    /**
+     * [side] 의 시계에서 [elapsed] ms 를 깎습니다.
+     * 제한시간을 다 쓰면 초읽기로 넘어가고, 초읽기 횟수까지 다 쓰면 시간패로 대국을 끝냅니다.
+     */
+    private fun applyElapsed(side: Side, elapsed: Long) {
+        if (timeControl.unlimited || elapsed <= 0L) return
+        val next = ClockMath.consume(clockOf(side), timeControl, elapsed)
+        if (next == null) {
+            setClock(side, PlayerClock(0L, 0, 0L, true))
+            onTimeOut(side)
+            return
+        }
+        setClock(side, next)
+        lastTickSecond = lastTickSecond + (side to -1)
     }
 
     private fun setClock(side: Side, c: PlayerClock) {
@@ -888,6 +982,10 @@ class GameController(context: Context) {
             }
             if (gen != generation) return@launch
 
+            // 되돌릴 수 없이 불리해졌는지 봅니다(아주 불리한 자리일 때만 엔진에 짧게 물어봅니다).
+            val resignNow = move != null && considerResignation(snapshot, side, plyNumber)
+            if (gen != generation) return@launch
+
             // 사람이 생각하는 것처럼 잠깐 뜸을 들입니다.
             // 쉬운 자리는 짧게, 어려운 자리는 길게 — 엔진이 곧바로 답해도 바로 튀어나오지 않습니다.
             val target = humanThinkMs(snapshot, side, plyNumber, candidateCount)
@@ -898,12 +996,46 @@ class GameController(context: Context) {
 
             thinking = false
             val mv = move
+            if (resignNow) {
+                // 형세를 되돌릴 수 없다고 보고 AI 가 기권합니다.
+                aiHopelessStreak = 0
+                endGame(
+                    GameStatus(
+                        EndKind.AI_RESIGN,
+                        side.other,
+                        "${side.other.korean} 승",
+                        "AI가 형세 판단으로 기권했습니다 (평가 -18점 이하)."
+                    )
+                )
+                return@launch
+            }
             if (mv == null) {
                 notice = "상대가 둘 수를 찾지 못했습니다"
                 return@launch
             }
             if (mv.isPass) doPass(side) else playMove(mv, side)
         }
+    }
+
+    /**
+     * AI 기권 판단 — 엔진에 짧게 형세를 물어보고, 연속으로 희망이 없으면 기권합니다.
+     * 비용을 아끼려고 [AiResign.shouldEvaluate] 로 1차 거름을 칩니다.
+     */
+    private suspend fun considerResignation(snapshot: Board, side: Side, ply: Int): Boolean {
+        if (!AiResign.shouldEvaluate(snapshot, side, ply)) {
+            aiHopelessStreak = 0
+            return false
+        }
+        val e = getEngine() ?: return false
+        val fen = Fen.of(snapshot, side)
+        val eval = withContext(Dispatchers.IO) {
+            runCatching { engineLock.withLock { e.evaluate(fen, AI_EVAL_MS) } }.getOrNull()
+        } ?: return false
+        val hopeless = AiResign.isHopeless(eval.scoreCp, eval.mateIn)
+        aiHopelessStreak = if (hopeless) aiHopelessStreak + 1 else 0
+        if (!AiResign.shouldResign(ply, aiHopelessStreak)) return false
+        aiHopelessStreak = 0
+        return true
     }
 
     /**
@@ -1056,7 +1188,6 @@ class GameController(context: Context) {
         mySide = user
         turn = toMove
         board = position
-        history.clear()
         moves.clear()
         selected = null
         legalTargets = emptyList()
@@ -1148,7 +1279,9 @@ class GameController(context: Context) {
             moves = moves,
             timeControlId = timeControl.id,
             choClock = choClock,
-            hanClock = hanClock
+            hanClock = hanClock,
+            // 지금 시각을 함께 적어 두어야, 앱을 닫아 둔 시간을 나중에 셈할 수 있습니다.
+            clockAnchorAt = System.currentTimeMillis().also { clockAnchorAt = it }
         )
         prefs.edit().putString(KEY_SAVED, text).apply()
         hasSaved = true
@@ -1174,6 +1307,9 @@ class GameController(context: Context) {
             .putString("bgm", bgm.name)
             .putString("aiEngine", aiEngine.name)
             .putString("geminiKey", geminiKey)
+            .putBoolean("autoMode", autoMode)
+            .putString("autoStartGrade", autoStartGrade)
+            .putString("autoState", autoState?.let { AutoLevelRules.encode(it) })
             .apply()
     }
 
@@ -1198,6 +1334,13 @@ class GameController(context: Context) {
         bgm = MusicPlayer.Track.byName(prefs.getString("bgm", MusicPlayer.Track.NONE.name))
         aiEngine = AiEngineKind.byName(prefs.getString("aiEngine", AiEngineKind.DEFAULT.name))
         geminiKey = prefs.getString("geminiKey", "").orEmpty()
+        // 자동 급수 — 시작 급수는 한 번 정하면 그대로 잠깁니다.
+        autoStartGrade = prefs.getString("autoStartGrade", null)
+        autoState = AutoLevelRules.decode(prefs.getString("autoState", null))
+            ?: autoStartGrade?.let { AutoLevelRules.initial(it) }
+        autoMode = prefs.getBoolean("autoMode", false)
+        if (autoMode) autoState?.let { level = Level.byGrade(it.grade) }
+        reward = RewardRules.decode(prefs.getString(KEY_REWARD, null))
     }
 
     companion object {
@@ -1209,7 +1352,11 @@ class GameController(context: Context) {
 
         private const val KEY_SAVED = "savedGame"
         private const val KEY_HISTORY = "gameHistory"
+        private const val KEY_REWARD = "rewardProgress"
         private const val CLOCK_TICK_MS = 100L
+
+        /** AI 기권을 판단할 때 엔진에 주는 평가 시간(ms). */
+        private const val AI_EVAL_MS = 500
 
         /** 알이 출발 칸에서 도착 칸으로 미끄러지는 시간(ms). */
         const val ANIM_MS = 300L

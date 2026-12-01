@@ -2,6 +2,7 @@ package com.ryujini.jinijanggi
 
 import android.content.Context
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -45,13 +46,15 @@ class UiSmokeTest {
         val game = controller()
         rule.setContent {
             JiniJanggiTheme {
-                StartScreen(game, onStart = {}, onResume = {}, onHistory = {})
+                StartScreen(game, onStart = {}, onResume = {}, onHistory = {}, onPuzzles = {})
             }
         }
         rule.waitForIdle()
         rule.onNodeWithText("대국 시작").assertExists()
         rule.onNodeWithText("대국이력").assertExists()
         rule.onNodeWithText("내 차림").assertExists()
+        // 사활 문제·5승 보상 입구도 홈에 있습니다.
+        rule.onNodeWithText("사활 문제").assertExists()
     }
 
     @Test
@@ -63,7 +66,8 @@ class UiSmokeTest {
             JiniJanggiTheme { GameScreen(game = game, ads = null, onLeave = {}) }
         }
         rule.waitForIdle()
-        rule.onNodeWithText("무르기").assertExists()
+        // 무르기는 v1.0.7 에서 완전히 빠졌습니다.
+        rule.onNodeWithText("무르기").assertDoesNotExist()
         rule.onNodeWithText("한수쉼").assertExists()
         rule.onNodeWithText("기권").assertExists()
     }
@@ -95,7 +99,7 @@ class UiSmokeTest {
         rule.onNodeWithText("무료 온디바이스").assertExists()
         rule.onNodeWithText("Google Gemini").assertExists()
         rule.onNodeWithText("업데이트 확인").assertExists()
-        rule.onNodeWithText("지금 버전 v1.0.6 (versionCode 8)").assertExists()
+        rule.onNodeWithText("지금 버전 v1.0.7 (versionCode 9)").assertExists()
     }
 
     @Test

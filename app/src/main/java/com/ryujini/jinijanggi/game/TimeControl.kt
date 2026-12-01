@@ -34,6 +34,47 @@ data class TimeControl(
     }
 }
 
+/**
+ * 시계 계산 — 흐른 시간(elapsed)을 실제로 깎아 내는 순수 함수.
+ *
+ * 앱이 뒤로 가 있거나 완전히 꺼져 있던 시간도 그대로 깎습니다.
+ * 시간패가 되면 null 을 돌려줍니다.
+ */
+object ClockMath {
+
+    /**
+     * [clock] 에서 [elapsedMs] 만큼 시간을 쓴 결과.
+     * 제한시간을 다 쓰면 초읽기로 넘어가고, 초읽기 횟수까지 다 쓰면 null(시간패)입니다.
+     */
+    fun consume(clock: PlayerClock, tc: TimeControl, elapsedMs: Long): PlayerClock? {
+        if (tc.unlimited) return clock
+        if (elapsedMs <= 0L) return clock
+
+        var main = clock.mainMs
+        var byoLeft = clock.byoyomiLeft
+        var byoMs = clock.byoyomiMs
+        var inByo = clock.inByoyomi
+        var left = elapsedMs
+
+        if (!inByo) {
+            if (main > left) return PlayerClock(main - left, byoLeft, byoMs, false)
+            left -= main.coerceAtLeast(0L)
+            main = 0L
+            inByo = true
+            byoMs = tc.byoyomiMs
+        }
+
+        while (left > 0L) {
+            if (byoMs > left) return PlayerClock(0L, byoLeft, byoMs - left, true)
+            left -= byoMs
+            byoLeft -= 1
+            if (byoLeft <= 0) return null
+            byoMs = tc.byoyomiMs
+        }
+        return PlayerClock(0L, byoLeft, byoMs, true)
+    }
+}
+
 /** 한 진영의 남은 시간과 초읽기 상태. */
 data class PlayerClock(
     val mainMs: Long,
