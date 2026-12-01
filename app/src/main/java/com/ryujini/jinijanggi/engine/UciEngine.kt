@@ -246,6 +246,12 @@ class UciEngine(private val binary: File, private val workDir: File? = null) {
         send("go movetime $movetimeMs")
     }
 
+    /**
+     * perft — 엔진이 본 자세의 합법수를 세어 돌려줍니다(키: UCI 수, 값: 그 수의 노드 수).
+     *
+     * 장기판은 9×10 이라 파일이 i, 줄이 10 까지 있습니다. 그래서 두 칸이 모두 10번째 줄이면
+     * `g10f10` 처럼 **여섯 자** 수가 나옵니다(v1.0.12 전에는 네다섯 자만 받아 그런 수를 놓쳤습니다).
+     */
     fun perft(fen: String, depth: Int): Map<String, Long> {
         val out = LinkedHashMap<String, Long>()
         send("position fen $fen")
@@ -262,7 +268,7 @@ class UciEngine(private val binary: File, private val workDir: File? = null) {
             if (idx > 0) {
                 val mv = line.substring(0, idx).trim()
                 val cnt = line.substring(idx + 2).trim().toLongOrNull()
-                if (cnt != null && mv.length in 4..5) out[mv] = cnt
+                if (cnt != null && mv.length in 4..6) out[mv] = cnt
             }
         }
         if (nodes >= 0) out["_nodes"] = nodes
