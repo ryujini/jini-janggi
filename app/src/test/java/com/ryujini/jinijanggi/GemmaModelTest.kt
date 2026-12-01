@@ -161,7 +161,7 @@ class GemmaModelTest {
         val legal = Rules.legalMoves(board, Side.CHO)
         val expected = legal.last().uci()
         val promptLike = "정답은 $expected 입니다"
-        val picked = com.ryujini.jinijanggi.engine.GeminiAi.chooseMove(promptLike, legal)
+        val picked = com.ryujini.jinijanggi.engine.MoveReply.chooseMove(promptLike, legal)
         assertEquals(expected, picked?.uci())
     }
 

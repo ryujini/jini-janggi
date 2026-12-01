@@ -31,17 +31,8 @@ android {
         applicationId = "com.ryujini.jinijanggi"
         minSdk = 26
         targetSdk = 34
-        versionCode = 11
-        versionName = "1.0.9"
-
-        // v1.0.6: 설정의 'Google Gemini' 엔진이 쓰는 Gemini 키.
-        // 저장소가 공개라 소스를 적지 않고, CI(GitHub Actions)의 secret 을 환경변수로 받아 심습니다.
-        // 사용자가 설정에 자기 키를 넣으면 그 키가 우선하고, 비어 있으면 이 내장 키를 씁니다.
-        buildConfigField(
-            "String",
-            "GEMINI_API_KEY",
-            "\"" + (System.getenv("GEMINI_API_KEY") ?: "") + "\""
-        )
+        versionCode = 12
+        versionName = "1.0.10"
 
         // 폰: arm64-v8a, 에뮬레이터: x86_64. 두 ABI 모두 Fairy-Stockfish 를 함께 넣습니다.
         ndk {

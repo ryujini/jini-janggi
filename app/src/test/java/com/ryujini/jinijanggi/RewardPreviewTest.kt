@@ -39,10 +39,9 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * v1.0.9 보상 사진 미리보기 — 가려진 구역이 **밝은 구름·안개**로 덮여 원본이 흐릿하게 비치는지,
- * 5개 구역이 무작위 순서로 걷히는지 눈으로 확인합니다.
+ * v1.0.10 보상 사진 미리보기 — **5조각 직소 퍼즐**이 0~5조각까지 어떻게 맞춰지는지 눈으로 확인합니다.
  *
- * 결과 파일: app/build/preview/jini-janggi-reward-v1.0.9-preview.png
+ * 결과 파일: app/build/preview/jini-janggi-v1.0.10-reward-preview.png
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -54,13 +53,11 @@ class RewardPreviewTest {
 
     @Test
     fun rewardPreviewRenders() {
-        // 왼쪽부터: 아직 한 구역도 안 열림 · 두 구역 · 네 구역 · 완성(전부 공개)
-        val states = listOf(
-            RewardProgress(0, 0),
-            RewardProgress(0, 0b00110),
-            RewardProgress(0, 0b01111),
-            RewardProgress(0, RewardRules.FULL_MASK)
-        )
+        // 0조각(빈 퍼즐 판)부터 5조각(완성)까지.
+        val states = (0..RewardRules.STEPS).map { n ->
+            val mask = (1 shl n) - 1
+            RewardProgress(0, mask)
+        }
 
         rule.setContent {
             JiniJanggiTheme {
@@ -69,40 +66,49 @@ class RewardPreviewTest {
                         .fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color(0xFF0C1410), Color(0xFF17241C))))
                 ) {
-                    Column(Modifier.padding(10.dp)) {
+                    Column(Modifier.padding(8.dp)) {
                         Text(
-                            "지니장기 v1.0.9 — 5승 보상(구름 가림막)",
+                            "지니장기 v1.0.10 — 5조각 직소 퍼즐",
                             modifier = Modifier.fillMaxWidth(),
                             textAlign = TextAlign.Center,
                             fontFamily = FontFamily.Serif,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
+                            fontSize = 16.sp,
                             color = Color(0xFFF3EAD6)
                         )
-                        Spacer(Modifier.height(8.dp))
-                        states.chunked(2).forEach { pair ->
+                        Spacer(Modifier.height(6.dp))
+                        states.chunked(3).forEach { row ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                pair.forEach { p ->
-                                    RewardPhotoView(
-                                        progress = p,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .aspectRatio(0.78f),
-                                        corners = 14.dp
-                                    )
+                                row.forEachIndexed { i, p ->
+                                    Column(Modifier.weight(1f)) {
+                                        RewardPhotoView(
+                                            progress = p,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .aspectRatio(0.78f),
+                                            corners = 10.dp
+                                        )
+                                        Text(
+                                            "${RewardRules.currentRevealed(p)}조각",
+                                            modifier = Modifier.fillMaxWidth(),
+                                            textAlign = TextAlign.Center,
+                                            fontSize = 10.sp,
+                                            color = Color(0xFFBFC7C0)
+                                        )
+                                    }
                                 }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                             }
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(4.dp))
                         }
                         Text(
-                            "가려진 구역은 밝은 구름·안개 · 원본이 흐릿하게 비침 · 숫자 표기 없음",
+                            "빈 조각은 어두운 퍼즐 슬롯 · 이길 때마다 볼록·오목이 맞물린 조각 하나가 제자리에",
                             modifier = Modifier.fillMaxWidth(),
                             textAlign = TextAlign.Center,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             color = Color(0xFFBFC7C0)
                         )
                     }
@@ -126,7 +132,7 @@ class RewardPreviewTest {
         view.draw(Canvas(image))
         val out = File("build/preview")
         out.mkdirs()
-        val file = File(out, "jini-janggi-reward-v1.0.9-preview.png")
+        val file = File(out, "jini-janggi-v1.0.10-reward-preview.png")
         file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
         println("PREVIEW " + file.absolutePath + " " + image.width + "x" + image.height)
         assertTrue("미리보기 파일이 만들어져야 합니다", file.isFile && file.length() > 10_000)

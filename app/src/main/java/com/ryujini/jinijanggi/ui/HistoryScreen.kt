@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.rememberUpdatedState
 import com.ryujini.jinijanggi.game.AnalysisBoard
 import com.ryujini.jinijanggi.game.GameController
 import com.ryujini.jinijanggi.game.GameRecord
@@ -187,9 +188,16 @@ private fun formatDate(ms: Long): String =
 /**
  * 복기 화면 — 처음 / 이전 수 / 다음 수 / 끝 버튼으로 한 수씩 넘겨 보고,
  * 원하는 장면에서 **놓아보기** 를 켜면 그 판면에서 직접 양쪽 말을 두어 보며 연구할 수 있습니다.
+ *
+ * 수순을 넘기거나 직접 둘 때도 대국 화면과 **같은 착수음·잡기음·진동**이 나옵니다.
  */
 @Composable
-fun ReplayScreen(record: GameRecord, onBack: () -> Unit) {
+fun ReplayScreen(
+    record: GameRecord,
+    onBack: () -> Unit,
+    soundOn: Boolean = true,
+    pieceSound: PieceSound = PieceSound.DEFAULT
+) {
     val frames: List<ReplayFrame> = remember(record) { HistoryStore.frames(record) }
     var index by remember(record) { mutableIntStateOf(0) }
     var analysis by remember(record) { mutableStateOf<AnalysisBoard?>(null) }
@@ -197,6 +205,38 @@ fun ReplayScreen(record: GameRecord, onBack: () -> Unit) {
     val studyTick = remember(record) { mutableIntStateOf(0) }
     val frame = frames.getOrNull(index) ?: frames.first()
     val lastIndex = frames.size - 1
+
+    // 소리·진동 — 설정의 착수음 그대로 씁니다.
+    val sound by rememberUpdatedState(soundOn)
+    val style by rememberUpdatedState(pieceSound)
+
+    /** 지금 수순으로 넘어갈 때 울리는 소리·진동 (대국 화면과 같은 소리). */
+    fun playStepSound(to: Int) {
+        if (to <= 0) {
+            SoundFx.pick(sound, style)
+            Haptics.fire(Haptics.Kind.PICK)
+            return
+        }
+        val m = record.moves.getOrNull(to - 1) ?: return
+        val before = frames.getOrNull(to - 1)?.board
+        val captured = before != null && !m.isPass && before.at(m.tx, m.ty) != null
+        SoundFx.move(sound, captured, style)
+        Haptics.fire(if (captured) Haptics.Kind.CAPTURE else Haptics.Kind.MOVE)
+    }
+
+    /** 놓아보기 판 — 직접 둘 때도 같은 소리·진동이 나오게 연결합니다. */
+    fun studyBoard(start: ReplayFrame): AnalysisBoard {
+        val ab = AnalysisBoard(start.board, start.turn)
+        ab.onPick = {
+            SoundFx.pick(sound, style)
+            Haptics.fire(Haptics.Kind.PICK)
+        }
+        ab.onMove = { _, _, victim ->
+            SoundFx.move(sound, victim != null, style)
+            Haptics.fire(if (victim != null) Haptics.Kind.CAPTURE else Haptics.Kind.MOVE)
+        }
+        return ab
+    }
 
     // studyTick 을 읽어야 다시 그려집니다.
     studyTick.intValue
@@ -313,13 +353,21 @@ fun ReplayScreen(record: GameRecord, onBack: () -> Unit) {
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    ReplayButton("처음", index > 0) { index = 0 }
-                    ReplayButton("이전 수", index > 0) { index = (index - 1).coerceAtLeast(0) }
-                    ReplayButton("다음 수", index < lastIndex) { index = (index + 1).coerceAtMost(lastIndex) }
-                    ReplayButton("끝", index < lastIndex) { index = lastIndex }
+                    ReplayButton("처음", index > 0) { index = 0; playStepSound(0) }
+                    ReplayButton("이전 수", index > 0) {
+                        val to = (index - 1).coerceAtLeast(0)
+                        index = to
+                        playStepSound(to)
+                    }
+                    ReplayButton("다음 수", index < lastIndex) {
+                        val to = (index + 1).coerceAtMost(lastIndex)
+                        index = to
+                        playStepSound(to)
+                    }
+                    ReplayButton("끝", index < lastIndex) { index = lastIndex; playStepSound(lastIndex) }
                 }
                 StudyButton(onClick = {
-                    analysis = AnalysisBoard(frame.board, frame.turn)
+                    analysis = studyBoard(frame)
                     studyTick.intValue++
                 })
             } else {
@@ -333,7 +381,7 @@ fun ReplayScreen(record: GameRecord, onBack: () -> Unit) {
                         if (study.undo()) studyTick.intValue++
                     }
                     ReplayButton("이 자세로 다시", study.moveCount > 0) {
-                        analysis = AnalysisBoard(frame.board, frame.turn)
+                        analysis = studyBoard(frame)
                         studyTick.intValue++
                     }
                     ReplayButton("원래 기보로", true) { analysis = null }

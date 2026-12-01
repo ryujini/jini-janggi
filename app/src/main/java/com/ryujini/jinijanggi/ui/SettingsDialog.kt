@@ -65,7 +65,7 @@ import java.io.File
  * 그 자리에서 바꿉니다. 고른 값은 모두 저장되어 앱을 껐다 켜도 그대로입니다.
  *
  * v1.0.6 에서 두 가지가 더 붙었습니다.
- *  - AI 엔진: 무료 온디바이스 · 온디바이스 Gemma 4(다른 지니 앱과 모델 공유) · Google Gemini(내 키 입력칸)
+ *  - AI 엔진: 무료 온디바이스 · 온디바이스 Gemma 4(다른 지니 앱과 모델 공유)
  *  - 업데이트: GitHub 최신 릴리스 확인 → APK 내려받기 → 설치 화면
  */
 @Composable
@@ -301,7 +301,7 @@ fun SettingsDialog(
 private fun AiEngineSection(game: GameController) {
     Label("AI 엔진")
     Text(
-        "상대를 두는 AI — 폰 안에서 두거나, Google Gemini 를 씁니다",
+        "상대를 두는 AI — 모두 폰 안에서 둡니다(인터넷 없이도 됩니다)",
         color = Ink.muted,
         fontSize = 11.sp
     )
@@ -330,47 +330,6 @@ private fun AiEngineSection(game: GameController) {
             GemmaModelPanel(game)
         }
 
-        AiEngineKind.GEMINI -> {
-            Spacer(Modifier.height(6.dp))
-            OutlinedTextField(
-                value = game.geminiKey,
-                onValueChange = { game.updateGeminiKey(it) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("Gemini API 키 (선택)", fontSize = 11.sp) },
-                placeholder = {
-                    Text(
-                        if (game.hasBuiltInGeminiKey) "비워 두면 내장 키를 씁니다" else "내장 키가 없어 직접 넣어야 합니다",
-                        fontSize = 11.sp
-                    )
-                },
-                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 11.sp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Ink.cream,
-                    unfocusedTextColor = Ink.cream,
-                    focusedBorderColor = Ink.gold,
-                    unfocusedBorderColor = Ink.chipBorder,
-                    focusedLabelColor = Ink.gold,
-                    unfocusedLabelColor = Ink.muted,
-                    cursorColor = Ink.gold
-                )
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                when {
-                    game.geminiKey.isNotBlank() -> "내 키를 씁니다 (${game.geminiKey.trim().take(4)}…) · 인터넷 필요"
-                    game.hasBuiltInGeminiKey -> "내장 키를 씁니다 · 인터넷 필요"
-                    else -> "내장 키가 비어 있습니다 · 내 키를 넣어 주세요"
-                },
-                color = Ink.muted,
-                fontSize = 10.sp
-            )
-            Text(
-                "Gemini 응답이 없거나 잘못되면 무료 엔진으로 자동으로 넘어갑니다.",
-                color = Ink.muted.copy(alpha = 0.8f),
-                fontSize = 10.sp
-            )
-        }
     }
 
     if (game.engineNotice.isNotEmpty()) {

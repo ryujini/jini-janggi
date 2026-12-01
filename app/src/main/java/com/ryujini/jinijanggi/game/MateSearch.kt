@@ -47,12 +47,19 @@ object MateSearch {
         return best
     }
 
-    /** 수비가 [plies] 반수 안에 외통수를 당하지 않게 버틸 수 있는 최대 반수(대략치). */
+    /**
+     * 수비가 [plies] 반수 안에 외통수를 당하지 않게 버틸 수 있는 최대 반수(대략치).
+     *
+     * 공격 측이 [plies] 안에 외통수를 낼 수 있으면, 그 수순은 공격 측 수 [win.size]번과
+     * 수비 응수 [win.size]-1번으로 이루어지므로 **반수로는 `2*win.size-1`** 입니다.
+     * (예전에는 수의 횟수를 그대로 빼서, 수비가 더 빨리 지는 응수를 고르는 일이 있었습니다.)
+     */
     private fun survivePlies(board: Board, attacker: Side, plies: Int): Int {
         if (plies <= 0) return 0
         if (isMate(board, attacker.other)) return 0
         val win = attackerWin(board, attacker, plies, 0)
-        return if (win == null) plies else plies - win.size
+        if (win == null) return plies
+        return (plies - (2 * win.size - 1)).coerceAtLeast(0)
     }
 
     /** 공격 측 입장에서 이기는 수순 찾기. [guard] 는 무한 재귀를 막는 안전장치. */

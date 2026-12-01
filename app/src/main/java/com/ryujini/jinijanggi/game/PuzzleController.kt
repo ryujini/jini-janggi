@@ -5,6 +5,9 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.ryujini.jinijanggi.ui.Haptics
+import com.ryujini.jinijanggi.ui.PieceSound
+import com.ryujini.jinijanggi.ui.SoundFx
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -59,8 +62,22 @@ class PuzzleController(context: Context) {
     var pliesUsed by mutableStateOf(0)
         private set
 
-    /** 화면이 진동을 울릴 자리. */
-    var haptic: (() -> Unit)? = null
+    /** 화면이 진동을 울릴 자리 — 대국 화면과 같은 종류를 그대로 넘깁니다. */
+    var haptic: ((Haptics.Kind) -> Unit)? = null
+
+    /** 착수음 설정 — 설정에서 고른 소리 그대로(없으면 기본). */
+    var soundOn: Boolean = true
+    var pieceSound: PieceSound = PieceSound.DEFAULT
+
+    private fun pickSound() {
+        SoundFx.pick(soundOn, pieceSound)
+        haptic?.invoke(Haptics.Kind.PICK)
+    }
+
+    private fun moveSound(capture: Boolean) {
+        SoundFx.move(soundOn, capture, pieceSound)
+        haptic?.invoke(if (capture) Haptics.Kind.CAPTURE else Haptics.Kind.MOVE)
+    }
 
     private var generation = 0
 
@@ -120,6 +137,7 @@ class PuzzleController(context: Context) {
             legalTargets = Rules.legalMoves(board, attacker).filter { it.fx == x && it.fy == y }
             hint = null
             notice = ""
+            pickSound()
         } else {
             selected = null
             legalTargets = emptyList()
@@ -128,6 +146,7 @@ class PuzzleController(context: Context) {
 
     private fun playUserMove(m: Move) {
         val p = puzzle ?: return
+        val captured = board.at(m.tx, m.ty) != null
         board = board.moved(m)
         lastMove = m
         selected = null
@@ -136,7 +155,7 @@ class PuzzleController(context: Context) {
         notice = ""
         pliesUsed += 1
         turn = defender
-        haptic?.invoke()
+        moveSound(captured)
         if (finishIfMate()) return
         if (attackerMovesUsed >= allowedAttackerMoves) {
             fail("수 제한(${allowedAttackerMoves}수)을 넘겼습니다. 다시 풀어 보세요.")
@@ -167,6 +186,7 @@ class PuzzleController(context: Context) {
             lastMove = reply
             pliesUsed += 1
             turn = p.attacker
+            moveSound(snapshot.at(reply.tx, reply.ty) != null)
             checkSide = if (Rules.inCheck(board, attacker)) attacker else null
             if (MateSearch.isMate(board, attacker)) {
                 fail("내 궁이 잡혔습니다. 다시 풀어 보세요.")

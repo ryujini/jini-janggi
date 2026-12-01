@@ -24,7 +24,7 @@ import org.junit.Test
 
 /**
  * v1.0.7 에서 더한 네 가지를 지킵니다.
- *  - 자동 급수(5승 승급 · 5패 누적 강등)
+ *  - 자동 급수(-5~0~+5 한 점수 · 5점에서 승급/강등)
  *  - 5승 사진 보상(한 장에 5칸)
  *  - 앱을 닫아 둔 시간도 흐르는 시계
  *  - 사활 문제(모두 실제 장기 규칙에서 강제 외통수가 성립)
@@ -34,32 +34,47 @@ class Update107Test {
     /* ---------------- 자동 급수 ---------------- */
 
     @Test
-    fun fiveWinsPromoteOneGradeAndResetWins() {
+    fun fiveWinsPromoteOneGradeAndResetTheScore() {
         var state = AutoLevelRules.initial("8급")
         repeat(4) { state = AutoLevelRules.apply(state, Outcome.WIN).state }
         assertEquals("8급", state.grade)
-        assertEquals(4, state.wins)
+        assertEquals(4, state.score)
         val change = AutoLevelRules.apply(state, Outcome.WIN)
         // 승급 = 더 강한 급수(숫자가 하나 작아짐)
         assertEquals("7급", change.state.grade)
         assertEquals(1, change.steps)
-        assertEquals(0, change.state.wins)
+        assertEquals(0, change.state.score)
     }
 
     @Test
-    fun fiveLossesDemoteOneGradeAndResetLosses() {
+    fun fiveLossesDemoteOneGradeAndResetTheScore() {
         var state = AutoLevelRules.initial("8급")
-        repeat(5) { state = AutoLevelRules.apply(state, Outcome.LOSE).state }
-        assertEquals("9급", state.grade)
-        assertEquals(0, state.losses)
+        repeat(4) { state = AutoLevelRules.apply(state, Outcome.LOSE).state }
+        assertEquals(-4, state.score)
+        val change = AutoLevelRules.apply(state, Outcome.LOSE)
+        assertEquals("9급", change.state.grade)
+        assertEquals(-1, change.steps)
+        assertEquals(0, change.state.score)
     }
 
     @Test
     fun drawChangesNothing() {
-        val state = AutoLevelState("12급", 3, 4)
+        val state = AutoLevelState("12급", -2)
         val change = AutoLevelRules.apply(state, Outcome.DRAW)
         assertEquals(state, change.state)
         assertEquals(0, change.steps)
+    }
+
+    @Test
+    fun oneScoreMovesBackAndForth() {
+        // 승 +1 · 패 -1 이 한 점씩 오르내립니다(0 을 사이에 두고).
+        var state = AutoLevelRules.initial("6급")
+        state = AutoLevelRules.apply(state, Outcome.WIN).state
+        state = AutoLevelRules.apply(state, Outcome.WIN).state
+        assertEquals(2, state.score)
+        state = AutoLevelRules.apply(state, Outcome.LOSE).state
+        assertEquals(1, state.score)
+        assertEquals("6급", state.grade)
     }
 
     @Test
@@ -69,16 +84,28 @@ class Update107Test {
         var top = AutoLevelRules.initial("9단")
         repeat(5) { top = AutoLevelRules.apply(top, Outcome.WIN).state }
         assertEquals("9단", top.grade)
-        assertEquals(0, top.wins)
+        assertEquals(0, top.score)
     }
 
     @Test
     fun autoStateRoundTripsThroughText() {
-        val state = AutoLevelState("5급", 3, 1)
+        val state = AutoLevelState("5급", -3)
         val back = AutoLevelRules.decode(AutoLevelRules.encode(state))
         assertNotNull(back)
         assertEquals(state, back)
         assertNull(AutoLevelRules.decode("이상한값"))
+    }
+
+    @Test
+    fun oldAutoStateTextStillLoads() {
+        // v1.0.9 까지의 "급수,승리,패배" 저장값을 이어받습니다.
+        val back = AutoLevelRules.decode("8급,3,1")
+        assertNotNull(back)
+        assertEquals("8급", back!!.grade)
+        assertEquals(2, back.score)
+        // 범위를 벗어난 옛 값도 -5~+5 안으로 다듬습니다.
+        assertEquals(5, AutoLevelRules.decode("8급,9,0")!!.score)
+        assertEquals(-5, AutoLevelRules.decode("8급,0,9")!!.score)
     }
 
     /* ---------------- 5승 사진 보상 ---------------- */

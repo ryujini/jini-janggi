@@ -67,7 +67,7 @@ object GemmaRunner {
             return null
         }
         lastError = ""
-        return GeminiAi.chooseMove(reply, legal)
+        return MoveReply.chooseMove(reply, legal)
     }
 
     /**

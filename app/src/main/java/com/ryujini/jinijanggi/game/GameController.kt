@@ -5,10 +5,8 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.ryujini.jinijanggi.BuildConfig
 import com.ryujini.jinijanggi.engine.AiEngineKind
 import com.ryujini.jinijanggi.engine.FallbackAi
-import com.ryujini.jinijanggi.engine.GeminiAi
 import com.ryujini.jinijanggi.engine.GemmaRunner
 import com.ryujini.jinijanggi.model.ModelShare
 import com.ryujini.jinijanggi.model.ModelStatus
@@ -179,15 +177,18 @@ class GameController(context: Context) {
      */
     val autoLevelLocked: Boolean get() = autoMode && autoStartGrade != null
 
-    /** 홈·대국 화면에 늘 보여 줄 한 줄: "자동 8급 · 2/5승 · 1/5패". */
+    /**
+     * 홈·대국 화면에 늘 보여 줄 한 줄: **"자동 5급"**.
+     * (v1.0.10 부터는 `2/5승 · 1/5패` 같은 숫자를 화면에 쓰지 않고 급수만 보여 줍니다.)
+     */
     val autoSummary: String
         get() {
             val start = autoStartGrade
             val st = autoState
             return when {
                 start == null -> "자동 · 시작 급수 미설정"
-                st == null -> "자동 $start · 0/5승 · 0/5패"
-                else -> "자동 ${st.summary}"
+                st == null -> "자동 $start"
+                else -> "자동 ${st.grade}"
             }
         }
 
@@ -242,14 +243,17 @@ class GameController(context: Context) {
     var splitSeq by mutableStateOf(0)
         private set
 
-    /* ---------- AI 엔진 ---------- */
-
-    /** 어느 AI 와 둘지 — 무료 온디바이스(기본) · 온디바이스 Gemma 4 · Google Gemini. */
-    var aiEngine by mutableStateOf(AiEngineKind.DEFAULT)
+    /**
+     * 차(車)가 **잡힌 자리**(판 번호 0..89). -1 이면 아직 없습니다.
+     * 화면은 판 전체가 아니라 이 자리 주변만 쪼개지게 그립니다.
+     */
+    var splitPos by mutableStateOf(-1)
         private set
 
-    /** 사용자가 넣은 Gemini 키. 비어 있으면 내장 키를 씁니다. */
-    var geminiKey by mutableStateOf("")
+    /* ---------- AI 엔진 ---------- */
+
+    /** 어느 AI 와 둘지 — 무료 온디바이스(기본) · 온디바이스 Gemma 4. */
+    var aiEngine by mutableStateOf(AiEngineKind.DEFAULT)
         private set
 
     /** 온디바이스 Gemma 4 모델 상태(마지막으로 확인한 값). */
@@ -264,24 +268,11 @@ class GameController(context: Context) {
     var engineNotice by mutableStateOf("")
         private set
 
-    /** APK 에 심어진 내장 Gemini 키가 있는가. */
-    val hasBuiltInGeminiKey: Boolean get() = BuildConfig.GEMINI_API_KEY.isNotBlank()
-
-    /** 실제로 쓸 Gemini 키 — 사용자 키가 있으면 그 키, 없으면 내장 키. */
-    val geminiApiKey: String
-        get() = geminiKey.trim().ifEmpty { BuildConfig.GEMINI_API_KEY.trim() }
-
     fun selectAiEngine(kind: AiEngineKind) {
         aiEngine = kind
         engineNotice = ""
         save()
         if (kind == AiEngineKind.ON_DEVICE_GEMMA) refreshGemmaStatus()
-    }
-
-    fun updateGeminiKey(key: String) {
-        geminiKey = key
-        if (engineNotice.startsWith("Gemini 키")) engineNotice = ""
-        save()
     }
 
     /** 이 앱에 모델이 있는지, 없으면 다른 지니 앱이 나눠 줄 모델이 있는지 다시 확인합니다. */
@@ -472,6 +463,7 @@ class GameController(context: Context) {
         choCaptured = emptyList()
         hanCaptured = emptyList()
         anim = null
+        splitPos = -1
         moveCount = 0
         choClock = PlayerClock.fresh(timeControl)
         hanClock = PlayerClock.fresh(timeControl)
@@ -531,6 +523,7 @@ class GameController(context: Context) {
         checkSide = null
         checkSeq = 0
         anim = null
+        splitPos = -1
         inGame = true
         choClock = g.choClock ?: PlayerClock.fresh(timeControl)
         hanClock = g.hanClock ?: PlayerClock.fresh(timeControl)
@@ -689,13 +682,17 @@ class GameController(context: Context) {
         val sound = soundOn
         val hit = victim != null
         val soundStyle = pieceSound
-        // 차(車)가 잡히면 판이 쪼개지는 연출을 울립니다.
+        // 차(車)가 잡히면 판이 쪼개지는 연출을 울립니다(잡힌 자리 주변만).
         val chariotFell = victim?.kind == Kind.CHARIOT
-        if (chariotFell) splitSeq += 1
+        if (chariotFell) {
+            splitPos = Rules.index(m.tx, m.ty)
+            splitSeq += 1
+        }
         scope.launch {
             // 알이 미끄러져 도착한 뒤에 소리와 진동이 나도록 맞춥니다.
             delay(ANIM_MS)
-            SoundFx.move(sound, hit, soundStyle)
+            // 차가 잡히면 일반 잡기 소리 대신 전용 "헉!" 이 울립니다.
+            if (chariotFell) SoundFx.gasp(sound) else SoundFx.move(sound, hit, soundStyle)
             haptic(
                 when {
                     chariotFell -> Haptics.Kind.SPLIT
@@ -1034,7 +1031,7 @@ class GameController(context: Context) {
             val avoid: (Move) -> Boolean = { repetition.wouldRepeat(snapshot, side, it) }
             val legal = withContext(Dispatchers.Default) { Rules.legalMoves(snapshot, side) }
 
-            // 1) 고른 엔진이 Gemini·온디바이스 Gemma 4 면 먼저 그쪽에 물어봅니다.
+            // 1) 고른 엔진이 온디바이스 Gemma 4 면 먼저 그쪽에 물어봅니다.
             if (aiEngine != AiEngineKind.ON_DEVICE_FREE) {
                 move = askCloudOrHub(snapshot, side, legal, gen)
                 if (gen != generation) return@launch
@@ -1132,40 +1129,12 @@ class GameController(context: Context) {
     }
 
     /**
-     * 고른 엔진(Gemini · 온디바이스 Gemma 4)에 수를 물어봅니다.
-     * 키가 없거나, 모델이 없거나, 모델을 열지 못하거나, 응답이 잘못되면
+     * 고른 엔진(온디바이스 Gemma 4)에 수를 물어봅니다.
+     * 모델이 없거나, 모델을 열지 못하거나, 응답이 잘못되면
      * null 을 돌려주고 [engineNotice] 에 이유를 남깁니다. 그러면 부르는 쪽이 무료 엔진으로 둡니다.
      */
     private suspend fun askCloudOrHub(snapshot: Board, side: Side, legal: List<Move>, gen: Int): Move? {
         return when (aiEngine) {
-            AiEngineKind.GEMINI -> {
-                val key = geminiApiKey
-                if (key.isBlank()) {
-                    engineNotice = "Gemini 키가 없어 무료 온디바이스 엔진으로 둡니다"
-                    null
-                } else {
-                    val found = runCatching {
-                        withContext(Dispatchers.IO) {
-                            GeminiAi.requestMove(
-                                apiKey = key,
-                                fen = Fen.of(snapshot, side),
-                                side = side,
-                                legalMoves = legal,
-                                history = moves.toList()
-                            )
-                        }
-                    }.onFailure {
-                        engineNotice = "Gemini 응답을 받지 못해 무료 엔진으로 둡니다"
-                    }.getOrNull()
-                    val usable = found?.takeIf { it.isPass || isLegal(snapshot, side, it) }
-                    if (usable == null && found == null && engineNotice.isEmpty()) {
-                        engineNotice = "Gemini 가 둘 수 있는 수를 고르지 못해 무료 엔진으로 둡니다"
-                    }
-                    if (usable != null) engineNotice = ""
-                    usable
-                }
-            }
-
             AiEngineKind.ON_DEVICE_GEMMA -> {
                 val store = ModelStore(app)
                 val mine = withContext(Dispatchers.IO) { store.status() }
@@ -1298,6 +1267,7 @@ class GameController(context: Context) {
         choCaptured = emptyList()
         hanCaptured = emptyList()
         anim = null
+        splitPos = -1
         moveCount = 0
         repetition.reset(position, toMove)
         choClock = PlayerClock.fresh(timeControl)
@@ -1361,7 +1331,6 @@ class GameController(context: Context) {
         bgm = MusicPlayer.Track.NONE
         christmasCarol = true
         aiEngine = AiEngineKind.DEFAULT
-        geminiKey = ""
         engineNotice = ""
         autoMode = false
         autoStartGrade = null
@@ -1381,6 +1350,7 @@ class GameController(context: Context) {
         checkSide = null
         checkSeq = 0
         splitSeq = 0
+        splitPos = -1
         choCaptured = emptyList()
         hanCaptured = emptyList()
         moves.clear()
@@ -1487,7 +1457,6 @@ class GameController(context: Context) {
             .putString("bgm", bgm.name)
             .putBoolean("christmasCarol", christmasCarol)
             .putString("aiEngine", aiEngine.name)
-            .putString("geminiKey", geminiKey)
             .putBoolean("autoMode", autoMode)
             .putString("autoStartGrade", autoStartGrade)
             .putString("autoState", autoState?.let { AutoLevelRules.encode(it) })
@@ -1515,7 +1484,6 @@ class GameController(context: Context) {
         bgm = MusicPlayer.Track.byName(prefs.getString("bgm", MusicPlayer.Track.NONE.name))
         christmasCarol = prefs.getBoolean("christmasCarol", true)
         aiEngine = AiEngineKind.byName(prefs.getString("aiEngine", AiEngineKind.DEFAULT.name))
-        geminiKey = prefs.getString("geminiKey", "").orEmpty()
         // 자동 급수 — 시작 급수는 한 번 정하면 그대로 잠깁니다.
         autoStartGrade = prefs.getString("autoStartGrade", null)
         autoState = AutoLevelRules.decode(prefs.getString("autoState", null))

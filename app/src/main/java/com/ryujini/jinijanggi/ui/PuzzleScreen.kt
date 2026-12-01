@@ -151,7 +151,7 @@ private fun PuzzleRow(p: Puzzle, solved: Boolean, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(p.title, color = Ink.cream, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                "${p.stage.label} · ${p.stage.note} · 기물 ${p.pieces.size}개",
+                "${p.stage.label} · ${p.note} · 기물 ${p.pieces.size}개",
                 color = Ink.muted,
                 fontSize = 10.sp
             )
@@ -171,10 +171,16 @@ fun PuzzlePlayScreen(
     boardStyle: BoardStyle,
     pieceStyle: PieceStyle,
     onOpen: (Puzzle) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    soundOn: Boolean = true,
+    pieceSound: PieceSound = PieceSound.DEFAULT
 ) {
-    val view = LocalView.current
-    SideEffect { controller.haptic = { view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP) } }
+    SideEffect {
+        // 대국 화면과 같은 진동·소리 — 알 선택은 가볍게, 착수·잡기는 묵직하게.
+        controller.haptic = { kind -> Haptics.fire(kind) }
+        controller.soundOn = soundOn
+        controller.pieceSound = pieceSound
+    }
 
     val puzzle = controller.puzzle ?: return
     val next = nextPuzzle(puzzle)
@@ -217,10 +223,10 @@ fun PuzzlePlayScreen(
             ) {
                 Text(puzzle.stage.label, color = Ink.gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(6.dp))
-                Text(puzzle.stage.note, color = Ink.muted, fontSize = 11.sp)
+                Text(puzzle.note, color = Ink.muted, fontSize = 11.sp)
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "쓴 수 ${controller.attackerMovesUsed}/${controller.allowedAttackerMoves}",
+                    "내 수 ${controller.attackerMovesUsed}/${controller.allowedAttackerMoves}",
                     color = Ink.cream.copy(alpha = 0.9f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold

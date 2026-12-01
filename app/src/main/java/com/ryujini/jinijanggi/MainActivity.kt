@@ -90,7 +90,9 @@ class MainActivity : ComponentActivity() {
 
                     is Screen.Replay -> ReplayScreen(
                         record = s.record,
-                        onBack = { screen = Screen.History }
+                        onBack = { screen = Screen.History },
+                        soundOn = game.soundOn,
+                        pieceSound = game.pieceSound
                     )
 
                     Screen.Puzzles -> PuzzleListScreen(
@@ -106,6 +108,8 @@ class MainActivity : ComponentActivity() {
                         controller = puzzles,
                         boardStyle = game.boardStyle,
                         pieceStyle = game.pieceStyle,
+                        soundOn = game.soundOn,
+                        pieceSound = game.pieceSound,
                         onOpen = { p ->
                             puzzles.start(p)
                             screen = Screen.PuzzlePlay(p)
@@ -115,6 +119,7 @@ class MainActivity : ComponentActivity() {
 
                     Screen.Home -> StartScreen(
                         game = game,
+                        ads = ads,
                         onStart = {
                             game.startGame()
                             screen = Screen.Game

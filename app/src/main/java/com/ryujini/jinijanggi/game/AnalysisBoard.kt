@@ -36,6 +36,15 @@ class AnalysisBoard(
 
     private val steps = ArrayList<Step>()
 
+    /**
+     * 한 수를 둘 때 화면이 소리·진동을 울릴 자리 — (둔 수, 옮긴 알, 잡힌 알).
+     * 대국 화면과 같은 착수음·잡기음이 나오도록 연결합니다.
+     */
+    var onMove: ((move: Move, mover: Piece?, victim: Piece?) -> Unit)? = null
+
+    /** 알을 집어 들을 때(가벼운 소리·진동). */
+    var onPick: ((piece: Piece) -> Unit)? = null
+
     val canUndo: Boolean get() = steps.isNotEmpty()
 
     /** 지금 둘 차례인 진영. */
@@ -72,6 +81,7 @@ class AnalysisBoard(
                 selected = index
                 targets = movesFrom(x, y)
                 version++
+                onPick?.invoke(piece)
             }
         } else {
             clearSelection()
@@ -84,6 +94,7 @@ class AnalysisBoard(
         val piece = board.at(m.fx, m.fy) ?: return false
         if (piece.side != turn) return false
         if (movesFrom(m.fx, m.fy).none { it == m }) return false
+        val victim = board.at(m.tx, m.ty)
 
         steps.add(Step(board, turn, lastMove))
         board = board.moved(m)
@@ -91,6 +102,7 @@ class AnalysisBoard(
         turn = turn.other
         moveCount++
         clearSelection()
+        onMove?.invoke(m, piece, victim)
         return true
     }
 

@@ -92,17 +92,24 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
     var weatherDuration by remember { mutableStateOf(1L) }
     val weatherProgress = remember { Animatable(0f) }
 
-    // 판이 끝나면 다음에 보여 줄 전면 광고를 미리 불러 둡니다.
-    LaunchedEffect(game.status.over) {
-        if (game.status.over) ads?.preload()
+    // 대국을 시작할 때부터 전면 광고를 미리 불러 둡니다(끝난 뒤에 부르면 늦습니다).
+    LaunchedEffect(Unit) { ads?.preload() }
+    LaunchedEffect(game.inGame) {
+        if (game.inGame) ads?.preload()
     }
+
+    // 진 판에서 전면 광고를 **실제로 봤는지** — 못 봤다면 '새 대국' 을 누를 때 다시 띄웁니다.
+    var loseAdShown by remember { mutableStateOf(false) }
 
     // **이겼을 때는 광고가 나오지 않고, 졌을 때만** 전면 광고가 한 번 나옵니다.
     LaunchedEffect(game.status.kind) {
-        if (!game.status.over) return@LaunchedEffect
-        if (game.status.outcome(game.mySide) != Outcome.LOSE) return@LaunchedEffect
+        if (!game.status.over) {
+            loseAdShown = false
+            return@LaunchedEffect
+        }
+        if (!AdPolicy.showsAfterGame(game.status.outcome(game.mySide))) return@LaunchedEffect
         delay(LOSE_AD_DELAY_MS)
-        ads?.showThen { }
+        ads?.showThen(onShown = { loseAdShown = true }) { }
     }
 
     // 결과 연출 — 이겼을 때는 보상 사진을 단독으로 크게 보여 주고(약 2초), 스르르 사라진 뒤 결과창을 띄웁니다.
@@ -239,6 +246,7 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                     anim = animUi,
                     split = split.value,
                     splitEvent = game.splitSeq,
+                    splitPos = game.splitPos,
                     weather = weatherKind,
                     wet = WeatherRules.wetness(
                         (weatherProgress.value * weatherDuration).toLong(),
@@ -361,8 +369,17 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                 }
             },
             confirmButton = {
-                // 광고는 이긴 판이 아닌 **패배한 판**에서 이미 나왔습니다.
-                TextButton(onClick = { onLeave() }) {
+                // 진 판에서 아직 전면 광고를 못 봤다면, '새 대국' 을 누를 때 확실히 한 번 띄웁니다.
+                TextButton(
+                    onClick = {
+                        val outcome = game.status.outcome(game.mySide)
+                        if (AdPolicy.showBeforeNextGame(outcome, loseAdShown)) {
+                            ads?.showThen(onShown = { loseAdShown = true }) { onLeave() }
+                        } else {
+                            onLeave()
+                        }
+                    }
+                ) {
                     Text("새 대국", color = Ink.gold)
                 }
             }

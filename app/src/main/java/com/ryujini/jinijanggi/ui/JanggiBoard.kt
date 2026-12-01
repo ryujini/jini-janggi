@@ -92,6 +92,8 @@ fun JanggiBoardView(
     split: Float = 0f,
     /** 쪼개짐 연출이 시작될 때마다 늘어나는 신호(조각 모양을 새로 만드는 씨앗). */
     splitEvent: Int = 0,
+    /** 차가 잡힌 자리(판 번호 0..89). 이 자리 주변만 조각납니다. -1 이면 판 전체 기준. */
+    splitPos: Int = -1,
     /** 대국 중 찾아오는 날씨 — 판 가장자리에 눈·물기가 살짝 묻습니다. */
     weather: WeatherKind = WeatherKind.NONE,
     /** 판에 묻은 정도(0~1). 스멀스멀 올라갔다가 서서히 녹습니다. */
@@ -216,15 +218,19 @@ fun JanggiBoardView(
             }
         }
 
-        // 차가 잡힌 순간 — 판을 그림 한 장으로 찍어 조각내어 갈라졌다가 붙입니다.
+        // 차가 잡힌 순간 — 잡힌 자리 **주변만** 그림 한 장으로 찍어 조각내고,
+        // 나머지 판은 그대로 둔 채 조각들이 갈라졌다가 제자리로 돌아옵니다.
         if (split > 0.002f) {
-            val key = "$splitEvent|${size.width.toInt()}x${size.height.toInt()}|${boardStyle.name}|${pieceStyle.name}"
+            val key = "$splitEvent|$splitPos|${size.width.toInt()}x${size.height.toInt()}|" +
+                "${boardStyle.name}|${pieceStyle.name}"
             var shot = splitCache.get(key)
             if (shot == null) {
                 shot = captureScene(scene)
                 splitCache.put(key, shot)
             }
-            drawSplitShards(shot, split, splitEvent, geo)
+            scene()
+            val pos = if (splitPos >= 0) splitPos else Rules.index(Board.WIDTH / 2, Board.HEIGHT / 2)
+            drawLocalSplit(shot, split, splitEvent, geo, pos, userSide)
             return@Canvas
         }
 
@@ -270,44 +276,92 @@ private fun DrawScope.captureScene(scene: DrawScope.() -> Unit): ImageBitmap {
 }
 
 /**
- * 찍어 둔 판 그림을 3×4 조각으로 잘라, 조각마다 조금씩 밖으로 밀어 갈라지게 그립니다.
- * [split] 이 0 이면 원래대로, 1 이면 가장 크게 벌어진 모습입니다.
+ * 차가 잡힌 자리 **주변(반경 약 2칸 반)** 만 조각나게 그립니다.
+ *
+ * 판 전체는 멀쩡히 그대로 있고, 잡힌 자리 둘레의 원형 구역만 잘게 쪼개져
+ * 바깥으로 밀려났다가([split] 1 = 가장 벌어짐) 다시 제자리에 맞춰집니다.
+ * 그래서 연출이 끝나면([split] 0) 판은 처음 모습 그대로 돌아옵니다.
  */
-private fun DrawScope.drawSplitShards(image: ImageBitmap, split: Float, seed: Int, geo: Geo) {
-    val w = size.width
-    val h = size.height
-    if (w <= 0f || h <= 0f) return
-    val cols = 3
-    val rows = 4
-    val rnd = Random(seed * 7919 + 17)
-    val maxShift = geo.cell * 0.46f
-    for (r in 0 until rows) {
-        for (c in 0 until cols) {
-            val srcX = (c * w / cols).roundToInt()
-            val srcY = (r * h / rows).roundToInt()
-            val srcW = ((c + 1) * w / cols).roundToInt() - srcX
-            val srcH = ((r + 1) * h / rows).roundToInt() - srcY
-            if (srcW <= 0 || srcH <= 0) continue
-            // 가운데에서 먼 조각일수록 크게, 조각마다 방향은 제각각.
-            val cx = (c + 0.5f) / cols - 0.5f
-            val cy = (r + 0.5f) / rows - 0.5f
-            val dx = (cx * 2.2f + (rnd.nextFloat() - 0.5f) * 0.9f) * maxShift * split
-            val dy = (cy * 2.2f + (rnd.nextFloat() - 0.5f) * 0.9f) * maxShift * split
-            drawImage(
-                image = image,
-                srcOffset = IntOffset(srcX, srcY),
-                srcSize = IntSize(srcW, srcH),
-                dstOffset = IntOffset((srcX + dx).roundToInt(), (srcY + dy).roundToInt()),
-                dstSize = IntSize(srcW, srcH),
-                filterQuality = FilterQuality.Low
-            )
+private fun DrawScope.drawLocalSplit(
+    image: ImageBitmap,
+    split: Float,
+    seed: Int,
+    geo: Geo,
+    pos: Int,
+    userSide: Side
+) {
+    val sc = split.coerceIn(0f, 1f)
+    if (sc <= 0.002f) return
+    val center = geo.point(Rules.xOf(pos), Rules.yOf(pos), userSide)
+    val radius = geo.cell * 2.35f
+    val left = (center.x - radius).coerceAtLeast(0f)
+    val top = (center.y - radius).coerceAtLeast(0f)
+    val right = (center.x + radius).coerceAtMost(size.width)
+    val bottom = (center.y + radius).coerceAtMost(size.height)
+    if (right - left <= 1f || bottom - top <= 1f) return
+    val box = Rect(left, top, right, bottom)
+
+    // 부서지는 자리에서 새어 나오는 빛 — 둘레가 자연스럽게 이어집니다.
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFFFFE6B0).copy(alpha = 0.13f * sc),
+                Color(0xFFFFD98A).copy(alpha = 0.06f * sc),
+                Color(0x00000000)
+            ),
+            center = center,
+            radius = radius * 1.25f
+        ),
+        radius = radius * 1.25f,
+        center = center
+    )
+
+    val cols = 5
+    val rows = 5
+    val rnd = Random(seed * 7919 + pos * 131 + 17)
+    val maxShift = geo.cell * 0.30f
+    val wobble = FloatArray(cols * rows) { rnd.nextFloat() }
+    clipPath(Path().apply { addOval(box) }) {
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                val sl = box.left + box.width * c / cols
+                val sr = box.left + box.width * (c + 1) / cols
+                val st = box.top + box.height * r / rows
+                val sb = box.top + box.height * (r + 1) / rows
+                val srcX = sl.roundToInt().coerceIn(0, image.width)
+                val srcY = st.roundToInt().coerceIn(0, image.height)
+                val srcR = sr.roundToInt().coerceIn(0, image.width)
+                val srcB = sb.roundToInt().coerceIn(0, image.height)
+                if (srcR - srcX <= 0 || srcB - srcY <= 0) continue
+                // 잡힌 자리에서 바깥으로 밀려나는 방향 + 조각마다 제각각인 흔들림
+                val dx0 = (sl + sr) / 2f - center.x
+                val dy0 = (st + sb) / 2f - center.y
+                val dist = kotlin.math.hypot(dx0, dy0).coerceAtLeast(geo.cell * 0.25f)
+                val w = wobble[r * cols + c]
+                val push = 0.55f + w * 0.95f
+                val dx = (dx0 / dist) * maxShift * sc * push
+                val dy = (dy0 / dist) * maxShift * sc * push
+                val dstW = (sr - sl).roundToInt().coerceAtLeast(1)
+                val dstH = (sb - st).roundToInt().coerceAtLeast(1)
+                drawImage(
+                    image = image,
+                    srcOffset = IntOffset(srcX, srcY),
+                    srcSize = IntSize(srcR - srcX, srcB - srcY),
+                    dstOffset = IntOffset((sl + dx).roundToInt(), (st + dy).roundToInt()),
+                    dstSize = IntSize(dstW, dstH),
+                    filterQuality = FilterQuality.Low
+                )
+            }
         }
     }
-    // 갈라진 자리에서 번지는 먼지 빛
-    val a = (0.10f * split).coerceIn(0f, 0.25f)
-    if (a > 0.01f) {
-        drawRect(Color(0xFFF0DCB4).copy(alpha = a))
-    }
+
+    // 조각난 둘레에 맴도는 옅은 빛 — 잘린 자리가 도드라지지 않게
+    drawCircle(
+        color = Color(0xFFFFE9B8).copy(alpha = 0.10f * sc),
+        radius = radius,
+        center = center,
+        style = Stroke(width = geo.cell * 0.05f)
+    )
 }
 
 /* ---------------- 판 그리기 ---------------- */

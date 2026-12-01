@@ -12,7 +12,7 @@ import com.ryujini.jinijanggi.game.Kind
 import com.ryujini.jinijanggi.game.Outcome
 import com.ryujini.jinijanggi.game.Piece
 import com.ryujini.jinijanggi.game.RewardProgress
-import com.ryujini.jinijanggi.game.RewardRegions
+import com.ryujini.jinijanggi.game.RewardJigsaw
 import com.ryujini.jinijanggi.game.RewardRules
 import com.ryujini.jinijanggi.game.Rules
 import com.ryujini.jinijanggi.game.Side
@@ -141,22 +141,23 @@ class V109Test {
     }
 
     @Test
-    fun fiveRegionsCoverTheWholePhotoWithoutGaps() {
-        val regions = RewardRegions.ALL
-        assertEquals(RewardRules.STEPS, regions.size)
-        for (r in regions) {
-            assertTrue(r.left in 0f..1f && r.right in 0f..1f)
-            assertTrue(r.top in 0f..1f && r.bottom in 0f..1f)
-            assertTrue(r.width > 0f && r.height > 0f)
+    fun fivePiecesCoverTheWholePhotoWithoutGaps() {
+        // v1.0.10: 사진을 5조각 직소 퍼즐로 나눕니다(볼록·오목이 맞물림).
+        assertEquals(RewardRules.STEPS, RewardJigsaw.PIECES)
+        // 사진 전체를 40×40 으로 나눠 찍어 보면, 모든 점이 정확히 한 조각 안에 들어갑니다.
+        val n = 40
+        for (i in 0 until n) {
+            for (j in 0 until n) {
+                val x = (i + 0.5f) / n
+                val y = (j + 0.5f) / n
+                val hits = (0 until RewardJigsaw.PIECES).count { RewardJigsaw.contains(it, x, y) }
+                assertEquals("($x,$y) 를 덮는 조각 수", 1, hits)
+            }
         }
-        // 사진의 네 모서리와 가운데가 모두 어떤 구역 안에 들어 있어야 합니다.
-        val probes = listOf(0.02f to 0.02f, 0.98f to 0.02f, 0.02f to 0.98f, 0.98f to 0.98f, 0.5f to 0.5f)
-        for ((x, y) in probes) {
-            assertTrue(
-                "($x,$y) 를 덮는 구역이 없습니다",
-                regions.any { x >= it.left && x <= it.right && y >= it.top && y <= it.bottom }
-            )
-        }
+        // 조각 면적은 서로 비슷하고(균형), 모두 더하면 사진 전체(1)입니다.
+        val areas = (0 until RewardJigsaw.PIECES).map { RewardJigsaw.area(it) }
+        assertEquals(1f, areas.sum(), 0.02f)
+        for (a in areas) assertTrue("조각 면적 $a 가 너무 치우쳤습니다", a > 0.16f && a < 0.25f)
     }
 
     @Test

@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,13 +77,17 @@ fun StartScreen(
     onResume: () -> Unit,
     onHistory: () -> Unit,
     onPuzzles: () -> Unit,
-    onScrollState: (ScrollState) -> Unit = {}
+    onScrollState: (ScrollState) -> Unit = {},
+    /** 홈에 머무는 동안 전면 광고를 미리 불러 둘 자리(없어도 그냥 동작합니다). */
+    ads: InterstitialHelper? = null
 ) {
     var showInfo by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showAutoSetup by remember { mutableStateOf(false) }
     var showReward by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
+    // 홈에서 미리 광고를 불러 두면, 대국이 끝난 뒤 대기 없이 바로 떴니다.
+    LaunchedEffect(Unit) { ads?.preload() }
     // 화면에 다 들어오면 maxValue 가 0 — 미리보기 테스트가 스크롤 필요 여부를 확인합니다.
     SideEffect { onScrollState(scroll) }
 
@@ -156,7 +161,7 @@ fun StartScreen(
                         maxLines = 1
                     )
                     Text(
-                        if (game.autoConfigured) "자동 급수 · 5승 승급 / 5패 누적 강등" else game.level.blurb,
+                        if (game.autoConfigured) "자동 급수 — 이기면 한 칸 오르고, 지면 한 칸 내립니다" else game.level.blurb,
                         color = Ink.gold.copy(alpha = 0.85f),
                         fontSize = 9.5.sp,
                         lineHeight = 12.sp,
@@ -549,7 +554,7 @@ private fun LevelDropdown(
                         Spacer(Modifier.width(6.dp))
                         Column {
                             Text(
-                                if (game.autoConfigured) game.autoSummary else "5승 승급 · 5패 누적 강등",
+                                if (game.autoConfigured) game.autoSummary else "이기면 오르고 지면 내립니다",
                                 color = if (game.autoMode) Ink.cream else Ink.muted,
                                 fontSize = 10.sp,
                                 lineHeight = 12.sp,
@@ -789,7 +794,7 @@ private fun AutoLevelStartDialog(onPick: (String) -> Unit, onClose: () -> Unit) 
             Column {
                 Text(
                     "시작 급수를 고르세요. **한 번 정하면 바꿀 수 없습니다.**\n" +
-                        "5승을 쌓으면 한 급수 올라가고, 5패가 쌓이면 한 급수 내려갑니다.",
+                        "이기면 한 칸 오르고, 지면 한 칸 내려갑니다. 처음 정한 시작 급수는 바꿀 수 없습니다.",
                     color = Ink.muted,
                     fontSize = 12.sp,
                     lineHeight = 17.sp

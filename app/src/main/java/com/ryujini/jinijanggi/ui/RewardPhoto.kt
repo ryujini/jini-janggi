@@ -28,19 +28,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -53,29 +51,27 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.ryujini.jinijanggi.R
-import com.ryujini.jinijanggi.game.PhotoRegion
+import com.ryujini.jinijanggi.game.PuzzlePoint
+import com.ryujini.jinijanggi.game.RewardJigsaw
 import com.ryujini.jinijanggi.game.RewardProgress
-import com.ryujini.jinijanggi.game.RewardRegions
 import com.ryujini.jinijanggi.game.RewardRules
 import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.random.Random
 
 /**
  * 5승 사진 보상.
  *
- * 사진 한 장을 **다섯 구역**으로 나누어, 이긴 만큼 아직 안 열린 구역 중 하나가 무작위로 걷힙니다.
- * 가려진 구역은 어두운 막이 아니라 **밝고 부드러운 구름·안개**로 덮여 있어,
- * 원본 사진이 흐릿하게 비쳐 보입니다.
+ * 사진 한 장을 **5조각 직소 퍼즐**로 나누어, 이긴 만큼 아직 못 연 조각 중 하나가
+ * 무작위로 **제자리에 맞춰집니다**(볼록 탭과 오목 홈이 서로 물립니다).
+ * 아직 못 연 조각은 어두운 퍼즐 판의 빈 슬롯으로 남아 조각 경계선만 보입니다.
  *
- * 화면에는 사진 개수·칸 수 같은 숫자를 쓰지 않습니다. 사진만 깔끔하게 보입니다.
+ * 화면에는 사진 개수·조각 수 같은 숫자를 쓰지 않습니다. 퍼즐만 깔끔하게 보입니다.
  */
 @Composable
 fun RewardPhotoView(
     progress: RewardProgress,
     modifier: Modifier = Modifier,
-    corners: Dp = 14.dp,
-    showLockHint: Boolean = true
+    corners: Dp = 14.dp
 ) {
     val res = LocalContext.current.resources
     val index = RewardRules.currentPhoto(progress)
@@ -91,20 +87,21 @@ fun RewardPhotoView(
             .border(1.dp, Ink.chipBorder, shape)
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            if (sharp == null) {
-                drawRect(Ink.nightSoft)
-                return@Canvas
-            }
-            drawCover(sharp)
-            // 그 위에 밝은 구름과 안개 (덮인 구역을 한 덩이로 이어서)
-            drawAllClouds(mask)
-            // 걷힌 구역과 구름 사이의 아주 옅은 빛 — 경계가 부드럽게 이어집니다.
-            for (i in RewardRegions.ALL.indices) {
-                if (mask and (1 shl i) == 0) continue
-                drawClearedEdge(RewardRegions.ALL[i])
-            }
-            if (RewardRules.currentRevealed(progress) == 0 && showLockHint) {
-                drawLockBadge()
+            drawPuzzleBed()
+            for (i in 0 until RewardJigsaw.PIECES) {
+                val path = piecePath(RewardJigsaw.polygon(i))
+                if (mask and (1 shl i) != 0) {
+                    // 제자리에 맞춰진 조각 — 사진이 드러납니다.
+                    if (sharp != null) {
+                        clipPath(path) { drawCover(sharp) }
+                    } else {
+                        drawPath(path, Ink.chipFill)
+                    }
+                    drawFittedPieceEdges(path)
+                } else {
+                    // 아직 못 연 조각 — 어두운 퍼즐 판의 빈 슬롯.
+                    drawEmptySlot(path, RewardJigsaw.bounds(i))
+                }
             }
         }
     }
@@ -120,6 +117,30 @@ private fun loadRewardPhoto(res: android.content.res.Resources, index: Int): Bit
         val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
         BitmapFactory.decodeResource(res, id, opts)
     }.getOrNull()
+}
+
+/** 사진 조각의 경계를 따라 그리는 패스. */
+private fun DrawScope.piecePath(points: List<PuzzlePoint>): Path {
+    val path = Path()
+    points.forEachIndexed { i, p ->
+        val x = p.x * size.width
+        val y = p.y * size.height
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    return path
+}
+
+/**
+ * 퍼즐 판 바탕 — 아직 못 연 조각이 놓이는 어두운 판.
+ * 위쪽이 조금 밝고 아래로 가라앉는 아주 완만한 그라데이션입니다.
+ */
+private fun DrawScope.drawPuzzleBed() {
+    drawRect(
+        Brush.verticalGradient(
+            listOf(Color(0xFF14201B), Color(0xFF0B120F), Color(0xFF080D0B))
+        )
+    )
 }
 
 /** 사진을 잘리지 않게(가운데 기준) 꽉 채워 그립니다. */
@@ -142,213 +163,32 @@ private fun DrawScope.drawCover(photo: ImageBitmap) {
     }
 }
 
-/**
- * 가려진 구역 전체를 **하나의 안개 덩이**로 덮습니다.
- *
- * - 덮인 구역끼리 맞닿은 곳은 선 없이 이어지고,
- * - 사진이 드러난 쪽 경계는 바깥으로 갈수록 투명해져 구름처럼 스러집니다.
- * - 그 위에 몽글몽글한 구름 덩이를 얹습니다.
- * 안개는 불투명하지 않아 원본 사진이 흐릿하게 비칩니다.
- */
-private fun DrawScope.drawAllClouds(mask: Int) {
-    val covered = RewardRegions.ALL.indices.filter { mask and (1 shl it) == 0 }
-    if (covered.isEmpty()) return
-    val core = 0.56f
-    val f = size.height * 0.075f
-    val cool = Color(0xFFF3F8FB)
-    val deep = Color(0xFFE6EFF3)
+/** 맞춰진 조각의 테 — 얇은 밝은 선과 바깥쪽 그늘로 조각이 판에 끼워진 느낌을 냅니다. */
+private fun DrawScope.drawFittedPieceEdges(path: Path) {
+    val unit = minOf(size.width, size.height)
+    drawPath(path, Color(0xFF07100C).copy(alpha = 0.55f), style = Stroke(width = unit * 0.008f))
+    drawPath(path, Color(0xFFFFF3D8).copy(alpha = 0.22f), style = Stroke(width = unit * 0.0035f))
+}
 
-    data class Box(val l: Float, val t: Float, val r: Float, val b: Float, val seed: Int,
-                   val openL: Boolean, val openR: Boolean, val openT: Boolean, val openB: Boolean)
-
-    val boxes = covered.map { i ->
-        val region = RewardRegions.ALL[i]
-        val l = region.left * size.width
-        val t = region.top * size.height
-        val r = region.right * size.width
-        val b = region.bottom * size.height
-        Box(
-            l = l, t = t, r = r, b = b, seed = i,
-            openL = !isCovered(mask, region.left - 0.01f, region.centerY),
-            openR = !isCovered(mask, region.right + 0.01f, region.centerY),
-            openT = !isCovered(mask, region.centerX, region.top - 0.01f),
-            openB = !isCovered(mask, region.centerX, region.bottom + 0.01f)
+/** 아직 못 연 조각의 빈 슬롯 — 깔끔한 어두운 판 + 조각 경계선. */
+private fun DrawScope.drawEmptySlot(path: Path, bounds: FloatArray) {
+    val l = bounds[0] * size.width
+    val t = bounds[1] * size.height
+    val w = (bounds[2] - bounds[0]) * size.width
+    val h = (bounds[3] - bounds[1]) * size.height
+    // 슬롯 바닥 — 위에서 아래로 살짝 가라앉는 판
+    drawPath(
+        path,
+        Brush.radialGradient(
+            colors = listOf(Color(0xFF1B2924), Color(0xFF0E1714), Color(0xFF0A1210)),
+            center = Offset(l + w / 2f, t + h * 0.35f),
+            radius = max(w, h) * 0.85f
         )
-    }
-
-    // 1) 안개 몸통 — 덮인 구역을 한 덩이로 이어 그립니다(맞닿은 곳에 선이 생기지 않음).
-    val body = Path()
-    for (bx in boxes) {
-        val l = if (bx.openL) bx.l + f else bx.l
-        val r = if (bx.openR) bx.r - f else bx.r
-        val t = if (bx.openT) bx.t + f else bx.t
-        val b = if (bx.openB) bx.b - f else bx.b
-        if (r > l && b > t) body.addRect(Rect(l, t, r, b))
-    }
-    if (!body.isEmpty) {
-        clipPath(body) {
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = core * 0.96f),
-                        cool.copy(alpha = core),
-                        deep.copy(alpha = core * 0.98f)
-                    ),
-                    startY = 0f,
-                    endY = size.height
-                ),
-                topLeft = Offset.Zero,
-                size = size
-            )
-        }
-    }
-
-    // 2) 사진이 드러난 쪽 경계 — 바깥으로 갈수록 투명해지는 안개
-    for (bx in boxes) {
-        if (bx.openT) {
-            drawRect(
-                brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0f), Color.White.copy(alpha = core)),
-                    startY = bx.t, endY = bx.t + f
-                ),
-                topLeft = Offset(bx.l, bx.t),
-                size = Size(bx.r - bx.l, f)
-            )
-        }
-        if (bx.openB) {
-            drawRect(
-                brush = Brush.verticalGradient(
-                    listOf(deep.copy(alpha = core), deep.copy(alpha = 0f)),
-                    startY = bx.b - f, endY = bx.b
-                ),
-                topLeft = Offset(bx.l, bx.b - f),
-                size = Size(bx.r - bx.l, f)
-            )
-        }
-        if (bx.openL) {
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    listOf(Color.White.copy(alpha = 0f), Color.White.copy(alpha = core)),
-                    startX = bx.l, endX = bx.l + f
-                ),
-                topLeft = Offset(bx.l, bx.t),
-                size = Size(f, bx.b - bx.t)
-            )
-        }
-        if (bx.openR) {
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    listOf(Color.White.copy(alpha = core), Color.White.copy(alpha = 0f)),
-                    startX = bx.r - f, endX = bx.r
-                ),
-                topLeft = Offset(bx.r - f, bx.t),
-                size = Size(f, bx.b - bx.t)
-            )
-        }
-    }
-
-    // 3) 몽글몽글한 구름 덩이 — 덮인 구역마다 부풀어 오른 구름
-    for (bx in boxes) {
-        val rnd = Random(bx.seed * 977 + 31)
-        val w = bx.r - bx.l
-        val h = bx.b - bx.t
-        for (row in 0 until 3) {
-            for (col in 0 until 3) {
-                val rad = minOf(w, h) * (0.24f + rnd.nextFloat() * 0.14f)
-                val minX = bx.l + rad * 0.6f
-                val maxX = (bx.r - rad * 0.6f).coerceAtLeast(minX)
-                val minY = bx.t + rad * 0.6f
-                val maxY = (bx.b - rad * 0.6f).coerceAtLeast(minY)
-                val cx = minX + (maxX - minX) * ((col + 0.5f) / 3f + (rnd.nextFloat() - 0.5f) * 0.4f)
-                val cy = minY + (maxY - minY) * ((row + 0.5f) / 3f + (rnd.nextFloat() - 0.5f) * 0.4f)
-                val a = 0.22f + rnd.nextFloat() * 0.20f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = a),
-                            cool.copy(alpha = a * 0.70f),
-                            Color(0x00FFFFFF)
-                        ),
-                        center = Offset(cx, cy),
-                        radius = rad
-                    ),
-                    radius = rad,
-                    center = Offset(cx, cy)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFFAFC4CD).copy(alpha = 0.09f),
-                            Color(0x00AFC4CD)
-                        ),
-                        center = Offset(cx, cy + rad * 0.45f),
-                        radius = rad * 0.7f
-                    ),
-                    radius = rad * 0.7f,
-                    center = Offset(cx, cy + rad * 0.45f)
-                )
-            }
-        }
-    }
-}
-
-/** 비율 좌표([x],[y]) 가 **덮인** 구역 안인가. */
-private fun isCovered(mask: Int, x: Float, y: Float): Boolean {
-    val cx = x.coerceIn(0f, 1f)
-    val cy = y.coerceIn(0f, 1f)
-    for (i in RewardRegions.ALL.indices) {
-        if (mask and (1 shl i) != 0) continue
-        val region = RewardRegions.ALL[i]
-        if (cx >= region.left && cx <= region.right && cy >= region.top && cy <= region.bottom) return true
-    }
-    return false
-}
-
-/** 걷힌 구역의 가장자리에 아주 옅은 빛을 둘러 사진과 구름이 자연스럽게 이어지게 합니다. */
-private fun DrawScope.drawClearedEdge(region: PhotoRegion) {
-    val l = region.left * size.width
-    val t = region.top * size.height
-    val r = region.right * size.width
-    val b = region.bottom * size.height
-    val w = r - l
-    val h = b - t
-    if (w <= 0f || h <= 0f) return
-    val glow = max(w, h) * 0.14f
-    // 안쪽에서 바깥으로 옅어지는 빛 — 구름 경계에 스며듭니다.
-    drawRect(
-        brush = Brush.radialGradient(
-            colors = listOf(Color(0x00FFFFFF), Color.White.copy(alpha = 0.12f), Color(0x00FFFFFF)),
-            center = Offset(l + w / 2f, t + h / 2f),
-            radius = max(w, h) * 0.62f
-        ),
-        topLeft = Offset(l - glow, t - glow),
-        size = Size(w + glow * 2f, h + glow * 2f)
     )
-}
-
-/** 아직 한 구역도 안 열렸을 때 가운데에 띄우는 자물쇠. */
-private fun DrawScope.drawLockBadge() {
-    val c = Offset(size.width / 2f, size.height / 2f)
-    val r = minOf(size.width, size.height) * 0.11f
-    drawCircle(Color(0xE6FFFFFF), r * 1.5f, c)
-    drawCircle(Ink.gold.copy(alpha = 0.55f), r * 1.5f, c, style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
-    // 몸통
-    drawRoundRect(
-        color = Color(0xFF8A7434),
-        topLeft = Offset(c.x - r * 0.55f, c.y - r * 0.05f),
-        size = Size(r * 1.1f, r * 0.85f),
-        cornerRadius = androidx.compose.ui.geometry.CornerRadius(r * 0.16f)
-    )
-    // 고리
-    drawArc(
-        color = Color(0xFF8A7434),
-        startAngle = 180f,
-        sweepAngle = 180f,
-        useCenter = false,
-        topLeft = Offset(c.x - r * 0.36f, c.y - r * 0.55f),
-        size = Size(r * 0.72f, r * 0.72f),
-        style = androidx.compose.ui.graphics.drawscope.Stroke(r * 0.14f, cap = StrokeCap.Round)
-    )
+    // 조각의 홈 — 바깥은 그늘, 안쪽은 아주 얇은 빛
+    val unit = minOf(size.width, size.height)
+    drawPath(path, Color(0xFF000000).copy(alpha = 0.55f), style = Stroke(width = unit * 0.010f))
+    drawPath(path, Color(0xFF3E564C).copy(alpha = 0.55f), style = Stroke(width = unit * 0.004f))
 }
 
 /**
@@ -385,8 +225,7 @@ fun RewardShowcase(progress: RewardProgress, alpha: Float, onTap: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(0.78f),
-                corners = 20.dp,
-                showLockHint = false
+                corners = 20.dp
             )
             Spacer(Modifier.height(12.dp))
             Text(
@@ -398,7 +237,7 @@ fun RewardShowcase(progress: RewardProgress, alpha: Float, onTap: () -> Unit) {
     }
 }
 
-/** 보상 갤러리 — 홈에서 언제든 열어 지금까지 열린 사진을 봅니다. */
+/** 보상 갤러리 — 홈에서 언제든 열어 지금까지 맞춘 사진을 봅니다. */
 @Composable
 fun RewardGalleryDialog(progress: RewardProgress, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -422,7 +261,7 @@ fun RewardGalleryDialog(progress: RewardProgress, onClose: () -> Unit) {
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "한 판 이길 때마다 구름이 한 구역씩 걷힙니다",
+                    "한 판 이길 때마다 퍼즐 조각 하나가 제자리에 맞춰집니다",
                     color = Ink.muted,
                     fontSize = 11.sp,
                     lineHeight = 14.sp,
@@ -467,7 +306,7 @@ fun RewardGalleryDialog(progress: RewardProgress, onClose: () -> Unit) {
                 if (RewardRules.allDone(progress)) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "모든 사진을 열었습니다!",
+                        "모든 사진을 다 맞췄습니다!",
                         color = Ink.gold,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -494,7 +333,7 @@ fun RewardBadge(progress: RewardProgress, modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.width(5.dp))
         Text(
-            if (RewardRules.allDone(progress)) "✦" else "❄",
+            if (RewardRules.allDone(progress)) "✦" else "🧩",
             color = Ink.gold,
             fontSize = 13.sp,
             lineHeight = 15.sp,

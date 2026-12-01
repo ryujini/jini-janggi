@@ -128,9 +128,8 @@ class UiSmokeTest {
         rule.waitForIdle()
         rule.onNodeWithText("AI 엔진").assertExists()
         rule.onNodeWithText("무료 온디바이스").assertExists()
-        rule.onNodeWithText("Google Gemini").assertExists()
         rule.onNodeWithText("업데이트 확인").assertExists()
-        rule.onNodeWithText("지금 버전 v1.0.9 (versionCode 11)").assertExists()
+        rule.onNodeWithText("지금 버전 v1.0.10 (versionCode 12)").assertExists()
     }
 
     @Test

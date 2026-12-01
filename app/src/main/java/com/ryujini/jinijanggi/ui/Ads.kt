@@ -9,7 +9,25 @@ import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.interstitial.InterstitialAd
 import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
 import com.ryujini.jinijanggi.R
+import com.ryujini.jinijanggi.game.Outcome
 import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * 전면 광고를 언제 띄울지 정하는 규칙 — 화면(GameScreen)과 시험이 같은 판단을 씁니다.
+ *
+ * - 이긴 판·무승부 판에는 광고를 보여 주지 않습니다.
+ * - 진 판은 결과 연출이 끝난 뒤 한 번 보여 주고, 그때 실제로 못 보았다면
+ *   결과창의 `새 대국` 을 누를 때 다시 띄웁니다.
+ */
+object AdPolicy {
+
+    /** 결과가 낮을 때 광고를 띄울 차례인가. */
+    fun showsAfterGame(outcome: Outcome): Boolean = outcome == Outcome.LOSE
+
+    /** `새 대국` 을 누를 때 전면 광고를 먼저 띄워야 하는가. */
+    fun showBeforeNextGame(outcome: Outcome, alreadyShown: Boolean): Boolean =
+        outcome == Outcome.LOSE && !alreadyShown
+}
 
 /**
  * 한 판이 끝났을 때 보여 주는 전면 광고.
@@ -60,8 +78,12 @@ class InterstitialHelper(private val activity: Activity) {
     /**
      * 광고가 준비돼 있으면 보여 주고, 닫히면(또는 실패하면) [then] 을 실행합니다.
      * 준비된 광고가 없으면 곧바로 [then] 을 실행하고 다음 판을 위해 미리 불러 둡니다.
+     *
+     * [onShown] 은 광고가 **실제로 화면에 뜨는 순간** 한 번 불립니다.
+     * (광고가 없어 바로 [then] 으로 넘어간 경우에는 불리지 않으므로,
+     * 결과창에서 '아직 못 봤으면 다시 띄우기' 같은 판단에 쓸 수 있습니다.)
      */
-    fun showThen(then: () -> Unit) {
+    fun showThen(onShown: (() -> Unit)? = null, then: () -> Unit) {
         val fired = AtomicBoolean(false)
         val proceed = {
             if (fired.compareAndSet(false, true)) then()
@@ -86,9 +108,10 @@ class InterstitialHelper(private val activity: Activity) {
             }
 
             override fun onAdShowedFullScreenContent() {
-                // 광고가 떠 있는 동안은 아무 것도 하지 않습니다.
+                shownCallback?.invoke()
             }
         }
+        shownCallback = onShown
         try {
             current.show(activity)
         } catch (e: Exception) {
@@ -97,4 +120,7 @@ class InterstitialHelper(private val activity: Activity) {
             proceed()
         }
     }
+
+    /** 이번에 띄운 광고가 화면에 뜰 때 부를 곳. */
+    private var shownCallback: (() -> Unit)? = null
 }
