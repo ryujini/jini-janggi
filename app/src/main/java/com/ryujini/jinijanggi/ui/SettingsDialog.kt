@@ -1,5 +1,10 @@
 package com.ryujini.jinijanggi.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +29,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,8 +51,12 @@ import com.ryujini.jinijanggi.BuildConfig
 import com.ryujini.jinijanggi.game.GameController
 import com.ryujini.jinijanggi.game.Kind
 import com.ryujini.jinijanggi.game.Side
+import androidx.core.content.ContextCompat
 import com.ryujini.jinijanggi.update.ReleaseInfo
 import com.ryujini.jinijanggi.update.UpdateChecker
+import com.ryujini.jinijanggi.update.UpdateDownloadService
+import com.ryujini.jinijanggi.update.UpdateDownloadState
+import com.ryujini.jinijanggi.update.UpdateDownloadStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -286,65 +296,91 @@ fun SettingsDialog(
 
 /* ------------------------------------------------------------ 업데이트 */
 
-/** 업데이트 확인 단계. */
-private sealed interface UpdatePhase {
-    data object Idle : UpdatePhase
-    data object Checking : UpdatePhase
-    data class Latest(val version: String) : UpdatePhase
-    data class Available(val release: ReleaseInfo) : UpdatePhase
-    data class Downloading(val done: Long, val total: Long) : UpdatePhase
-    data class Ready(val version: String, val file: File) : UpdatePhase
-    data class NeedPermission(val version: String, val file: File) : UpdatePhase
-    data class Failed(val message: String) : UpdatePhase
+/** '업데이트 확인' 결과. 내려받기 자체의 상태는 [UpdateDownloadStore] 가 따로 들고 있습니다. */
+private sealed interface CheckState {
+    data object Idle : CheckState
+    data object Checking : CheckState
+    data class Latest(val version: String) : CheckState
+    data class Available(val release: ReleaseInfo) : CheckState
+    data class Failed(val message: String) : CheckState
 }
 
+/**
+ * 설정 › 업데이트.
+ *
+ * v1.0.13 부터 내려받기는 [UpdateDownloadService](포그라운드 서비스)가 맡습니다. 그래서
+ * 이 화면을 다른 화면으로 바꾸거나 닫아도, 폰 화면이 꺼져도 내려받기는 이어지고, 알림바에
+ * 진행률이 보입니다. 화면은 서비스가 알려 주는 [UpdateDownloadState] 를 그대로 비춥니다.
+ */
 @Composable
 private fun UpdateSection() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var phase by remember { mutableStateOf<UpdatePhase>(UpdatePhase.Idle) }
+    var check by remember { mutableStateOf<CheckState>(CheckState.Idle) }
+    val download by UpdateDownloadStore.state.collectAsState()
 
-    fun install(file: File, version: String) {
+    /** '출처를 알 수 없는 앱 설치' 허용을 기다리는 APK (버전, 파일). */
+    var blocked by remember { mutableStateOf<Pair<String, File>?>(null) }
+    /** 알림 권한을 물은 뒤 이어서 내려받을 릴리스. */
+    var waitingPermission by remember { mutableStateOf<ReleaseInfo?>(null) }
+
+    fun install(version: String, file: File) {
+        if (!file.isFile) {
+            blocked = null
+            check = CheckState.Failed("내려받은 APK 를 찾지 못했습니다 · 다시 내려받아 주세요")
+            return
+        }
         if (!UpdateChecker.canInstall(context)) {
-            phase = UpdatePhase.NeedPermission(version, file)
+            blocked = version to file
             runCatching { context.startActivity(UpdateChecker.installSettingsIntent(context)) }
             return
         }
+        blocked = null
         val opened = runCatching { context.startActivity(UpdateChecker.installIntent(context, file)) }.isSuccess
-        phase = if (opened) UpdatePhase.Ready(version, file)
-        else UpdatePhase.Failed("설치 화면을 열지 못했습니다 · releases 페이지에서 직접 받아 주세요")
+        if (!opened) check = CheckState.Failed("설치 화면을 열지 못했습니다 · releases 페이지에서 직접 받아 주세요")
     }
 
-    fun download(release: ReleaseInfo) {
-        phase = UpdatePhase.Downloading(0L, -1L)
-        scope.launch {
-            val result = runCatching {
-                withContext(Dispatchers.IO) {
-                    UpdateChecker.download(context, release) { done, total ->
-                        phase = UpdatePhase.Downloading(done, total)
-                    }
-                }
-            }
-            val file = result.getOrNull()
-            if (file == null) {
-                phase = UpdatePhase.Failed("내려받지 못했습니다 · 인터넷 연결을 확인해 주세요")
-            } else {
-                install(file, release.version)
-            }
+    fun startDownload(release: ReleaseInfo) {
+        val url = release.apkUrl ?: return
+        blocked = null
+        check = CheckState.Idle
+        UpdateDownloadService.start(context, release.version, url, release.name)
+    }
+
+    // Android 13 부터는 알림을 띄우려면 사용자 허용이 필요합니다. 허용 여부와 상관없이
+    // 내려받기 자체는 시작합니다(알림만 안 보이고, 설정 화면에서는 진행률이 보입니다).
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        waitingPermission?.let { startDownload(it) }
+        waitingPermission = null
+    }
+
+    fun beginDownload(release: ReleaseInfo) {
+        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        if (needsPermission) {
+            waitingPermission = release
+            runCatching { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            return
         }
+        startDownload(release)
     }
 
-    fun check() {
-        phase = UpdatePhase.Checking
+    fun checkLatest() {
+        check = CheckState.Checking
         scope.launch {
             val result = runCatching { withContext(Dispatchers.IO) { UpdateChecker.fetchLatest() } }
             val release = result.getOrNull()
-            phase = when {
-                release == null -> UpdatePhase.Failed("업데이트 정보를 확인하지 못했습니다 · 인터넷 연결을 확인해 주세요")
+            check = when {
+                release == null -> CheckState.Failed("업데이트 정보를 확인하지 못했습니다 · 인터넷 연결을 확인해 주세요")
                 !UpdateChecker.isNewer(release.version, BuildConfig.VERSION_NAME) ->
-                    UpdatePhase.Latest(BuildConfig.VERSION_NAME)
-                release.apkUrl == null -> UpdatePhase.Failed("새 버전 ${release.version} 이 있지만 APK 가 없습니다")
-                else -> UpdatePhase.Available(release)
+                    CheckState.Latest(BuildConfig.VERSION_NAME)
+                release.apkUrl == null -> CheckState.Failed("새 버전 ${release.version} 이 있지만 APK 가 없습니다")
+                else -> CheckState.Available(release)
             }
         }
     }
@@ -357,70 +393,35 @@ private fun UpdateSection() {
     )
     Spacer(Modifier.height(6.dp))
 
-    when (val p = phase) {
-        UpdatePhase.Idle -> TextButton(onClick = { check() }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-            Text("업데이트 확인", color = Ink.gold, fontSize = 12.sp)
-        }
-
-        UpdatePhase.Checking -> Text("최신 버전을 확인하는 중…", color = Ink.gold, fontSize = 11.sp)
-
-        is UpdatePhase.Latest -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("최신 버전입니다 (v${p.version})", color = Color(0xFF6FE0C0), fontSize = 11.sp)
-            TextButton(onClick = { check() }) {
-                Text("다시 확인", color = Ink.muted, fontSize = 11.sp)
-            }
-        }
-
-        is UpdatePhase.Available -> Column {
-            Text("새 버전 v${p.release.version} 이 있습니다", color = Ink.gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    val waiting = blocked
+    when {
+        /* ---- 내려받는 중 (화면을 닫아도 서비스가 계속합니다) ---- */
+        download is UpdateDownloadState.Running -> {
+            val running = download as UpdateDownloadState.Running
+            val progress = running.progress
+            Text("v${running.version} 내려받는 중… ${progress.detail()}", color = Ink.gold, fontSize = 11.sp)
+            Spacer(Modifier.height(4.dp))
+            LinearProgressIndicator(
+                progress = { (progress.percent ?: 0) / 100f },
+                modifier = Modifier.fillMaxWidth(),
+                color = Ink.gold,
+                trackColor = Ink.chipBorder
+            )
             Text(
-                "내려받아 설치하면 대국 기록·설정은 그대로 남습니다.",
+                "앱을 닫거나 화면이 꺼져도 계속됩니다 · 알림바에서도 진행률을 볼 수 있습니다",
                 color = Ink.muted,
                 fontSize = 10.sp
             )
-            Row {
-                TextButton(onClick = { download(p.release) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                    Text("내려받아 설치", color = Ink.gold, fontSize = 12.sp)
-                }
-                Spacer(Modifier.width(10.dp))
-                TextButton(onClick = { phase = UpdatePhase.Idle }) {
-                    Text("나중에", color = Ink.muted, fontSize = 11.sp)
-                }
+            TextButton(
+                onClick = { UpdateDownloadService.cancel(context) },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+            ) {
+                Text("내려받기 취소", color = Ink.muted, fontSize = 11.sp)
             }
         }
 
-        is UpdatePhase.Downloading -> {
-            val percent = if (p.total > 0) (p.done * 100 / p.total).toInt() else null
-            Text(
-                if (percent != null) "내려받는 중… $percent%" else "내려받는 중… ${p.done / 1_000_000}MB",
-                color = Ink.gold,
-                fontSize = 11.sp
-            )
-            Spacer(Modifier.height(4.dp))
-            if (p.total > 0) {
-                LinearProgressIndicator(
-                    progress = { (p.done.toFloat() / p.total).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = Ink.gold,
-                    trackColor = Ink.chipBorder
-                )
-            } else {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = Ink.gold,
-                    trackColor = Ink.chipBorder
-                )
-            }
-        }
-
-        is UpdatePhase.Ready -> Column {
-            Text("설치 화면을 열었습니다 (v${p.version})", color = Color(0xFF6FE0C0), fontSize = 11.sp)
-            TextButton(onClick = { install(p.file, p.version) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                Text("설치 화면 다시 열기", color = Ink.gold, fontSize = 11.sp)
-            }
-        }
-
-        is UpdatePhase.NeedPermission -> Column {
+        /* ---- 설치 허용을 기다리는 중 ---- */
+        waiting != null -> Column {
             Text(
                 "이 앱의 '출처를 알 수 없는 앱 설치'를 허용해야 설치할 수 있습니다.",
                 color = Ink.gold,
@@ -432,16 +433,109 @@ private fun UpdateSection() {
                 }) {
                     Text("설정 열기", color = Ink.gold, fontSize = 11.sp)
                 }
-                TextButton(onClick = { install(p.file, p.version) }) {
+                TextButton(onClick = { install(waiting.first, waiting.second) }) {
                     Text("허용했어요 · 설치", color = Ink.cream, fontSize = 11.sp)
                 }
             }
         }
 
-        is UpdatePhase.Failed -> Column {
-            Text(p.message, color = Color(0xFFE38C8A), fontSize = 11.sp)
-            TextButton(onClick = { check() }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                Text("다시 확인", color = Ink.gold, fontSize = 11.sp)
+        /* ---- 다 받았음 ---- */
+        download is UpdateDownloadState.Ready -> {
+            val ready = download as UpdateDownloadState.Ready
+            Column {
+                Text("v${ready.version} 설치 준비가 되었습니다", color = Color(0xFF6FE0C0), fontSize = 11.sp)
+                Text(
+                    "설치하면 대국 기록·설정은 그대로 남습니다.",
+                    color = Ink.muted,
+                    fontSize = 10.sp
+                )
+                Row {
+                    TextButton(
+                        onClick = { install(ready.version, File(ready.path)) },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                    ) {
+                        Text("설치 화면 열기", color = Ink.gold, fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    TextButton(onClick = { UpdateDownloadStore.reset() }) {
+                        Text("나중에", color = Ink.muted, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+
+        /* ---- 내려받기 실패 ---- */
+        download is UpdateDownloadState.Failed -> {
+            val failed = download as UpdateDownloadState.Failed
+            Column {
+                Text(failed.message, color = Color(0xFFE38C8A), fontSize = 11.sp)
+                Row {
+                    TextButton(
+                        onClick = { checkLatest() },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                    ) {
+                        Text("다시 확인", color = Ink.gold, fontSize = 11.sp)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    TextButton(onClick = { UpdateDownloadStore.reset() }) {
+                        Text("닫기", color = Ink.muted, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+
+        /* ---- 확인 단계 ---- */
+        else -> when (val c = check) {
+            CheckState.Idle -> TextButton(
+                onClick = { checkLatest() },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+            ) {
+                Text("업데이트 확인", color = Ink.gold, fontSize = 12.sp)
+            }
+
+            CheckState.Checking -> Text("최신 버전을 확인하는 중…", color = Ink.gold, fontSize = 11.sp)
+
+            is CheckState.Latest -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("최신 버전입니다 (v${c.version})", color = Color(0xFF6FE0C0), fontSize = 11.sp)
+                TextButton(onClick = { checkLatest() }) {
+                    Text("다시 확인", color = Ink.muted, fontSize = 11.sp)
+                }
+            }
+
+            is CheckState.Available -> Column {
+                Text(
+                    "새 버전 v${c.release.version} 이 있습니다",
+                    color = Ink.gold,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "내려받아 설치하면 대국 기록·설정은 그대로 남습니다.",
+                    color = Ink.muted,
+                    fontSize = 10.sp
+                )
+                Row {
+                    TextButton(
+                        onClick = { beginDownload(c.release) },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                    ) {
+                        Text("내려받아 설치", color = Ink.gold, fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    TextButton(onClick = { check = CheckState.Idle }) {
+                        Text("나중에", color = Ink.muted, fontSize = 11.sp)
+                    }
+                }
+            }
+
+            is CheckState.Failed -> Column {
+                Text(c.message, color = Color(0xFFE38C8A), fontSize = 11.sp)
+                TextButton(
+                    onClick = { checkLatest() },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                ) {
+                    Text("다시 확인", color = Ink.gold, fontSize = 11.sp)
+                }
             }
         }
     }

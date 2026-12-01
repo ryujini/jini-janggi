@@ -917,8 +917,9 @@ class GameController(context: Context) {
         if (status.over) return
         val c = clockOf(side)
         if (c.inByoyomi) {
-            val sec = ((c.byoyomiMs + 999) / 1000).toInt()
-            if (sec in 1..10 && lastTickSecond[side] != sec) {
+            // 10초~1초, 남은 정수 초가 바뀌는 순간에만 '딱' 한 번. 같은 초 안에서는 다시 울리지 않습니다.
+            val sec = CountdownTicker.secondToRing(c.byoyomiMs, lastTickSecond[side] ?: -1)
+            if (sec != null) {
                 lastTickSecond = lastTickSecond + (side to sec)
                 SoundFx.tick(soundOn)
             }
@@ -938,7 +939,9 @@ class GameController(context: Context) {
             return
         }
         setClock(side, next)
-        lastTickSecond = lastTickSecond + (side to -1)
+        // 주의(v1.0.13): 여기서 초읽기 소리 기록을 지우면 안 됩니다. 100ms 마다 시계를 깎을
+        // 때마다 기록이 지워져, 같은 초 안에서 '딱' 소리가 계속 다시 울립니다.
+        // 기록은 새 수로 초읽기가 다시 채워질 때(resetByoyomi)만 지웁니다.
     }
 
     private fun setClock(side: Side, c: PlayerClock) {

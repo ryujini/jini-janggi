@@ -23,8 +23,9 @@ data class ReleaseInfo(
  *
  * `https://api.github.com/repos/ryujini/jini-janggi/releases/latest` 를 읽어 지금 설치된 버전
  * ([com.ryujini.jinijanggi.BuildConfig.VERSION_NAME]) 보다 새 버전이면 APK 를 내려받아
- * 안드로이드 설치 화면을 띄웁니다. 내려받은 파일은 앱 캐시(`updates/`)에만 두고, 설치가 끝나면
- * 시스템이 알아서 정리합니다.
+ * 안드로이드 설치 화면을 띄웁니다. 내려받은 파일은 앱 저장소(`files/updates/`)에 두어
+ * 화면이 꺼지거나 앱이 다른 화면으로 가도 지워지지 않게 합니다. 내려받기 자체는
+ * [UpdateDownloadService] 가 알림바 진행률과 함께 맡습니다.
  *
  * 응답 읽기·버전 비교는 안드로이드에 기대지 않는 순수 Kotlin 이라 단위 테스트로 검증합니다.
  */
@@ -91,16 +92,38 @@ object UpdateChecker {
         }
     }
 
-    /** APK 를 캐시에 내려받고, (받은 바이트, 전체 바이트) 를 알려 줍니다. 전체를 모르면 전체는 -1. */
+    /** 내려받은 APK 를 두는 곳. 캐시가 아니라 files 라서 시스템이 함부로 지우지 않습니다. */
+    fun updateDir(context: Context): File = File(context.filesDir, "updates").apply { mkdirs() }
+
+    /** 이 버전 APK 의 저장 이름. */
+    fun apkName(version: String): String = "jini-janggi-v${versionOf(version)}.apk"
+
+    /** 지난 버전이 남긴 APK 를 지웁니다(지금 받는 버전은 남깁니다). */
+    fun clearOldApks(context: Context, keepVersion: String) {
+        val keep = apkName(keepVersion)
+        val dir = updateDir(context)
+        dir.listFiles()?.forEach { f ->
+            if (f.name != keep && f.name != "$keep.part") runCatching { f.delete() }
+        }
+    }
+
+    /** 내려받기 도중 사용자가 취소했을 때. */
+    class Cancelled : java.io.IOException("내려받기를 취소했습니다")
+
+    /**
+     * APK 를 앱 저장소(`files/updates/`)에 내려받고, (받은 바이트, 전체 바이트) 를 알려 줍니다.
+     * 전체를 모르면 전체는 -1. [isCancelled] 가 true 가 되면 그 자리에서 [Cancelled] 를 던집니다.
+     */
     fun download(
         context: Context,
         info: ReleaseInfo,
-        onProgress: (Long, Long) -> Unit = { _, _ -> }
+        onProgress: (Long, Long) -> Unit = { _, _ -> },
+        isCancelled: () -> Boolean = { false }
     ): File {
         val url = info.apkUrl ?: throw java.io.IOException("릴리스에 APK 가 없습니다")
-        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val target = File(dir, "jini-janggi-v${info.version}.apk")
-        val temp = File(dir, "jini-janggi-v${info.version}.apk.part")
+        val dir = updateDir(context)
+        val target = File(dir, apkName(info.version))
+        val temp = File(dir, "${apkName(info.version)}.part")
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 10_000
@@ -117,12 +140,14 @@ object UpdateChecker {
                 temp.outputStream().use { out ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
+                        if (isCancelled()) throw Cancelled()
                         val n = input.read(buf)
                         if (n <= 0) break
                         out.write(buf, 0, n)
                         done += n
                         onProgress(done, total)
                     }
+                    if (isCancelled()) throw Cancelled()
                 }
             }
             if (temp.length() < 100_000L) throw java.io.IOException("받은 APK 가 너무 작습니다")

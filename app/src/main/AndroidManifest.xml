@@ -8,6 +8,13 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 설정의 '업데이트' 에서 새 APK 를 내려받아 설치 화면을 띄우기 위한 권한 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- v1.0.13: 화면을 닫거나 꺼도 업데이트 APK 를 계속 내려받는 포그라운드 서비스 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- 내려받기 진행률·완료 알림 (Android 13 부터는 사용자 허용이 필요) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 화면이 꺼진 동안에도 내려받기가 멈추지 않도록 잠깐 CPU 를 잡아 두는 권한 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- v1.0.11 부터 온디바이스 모델 공유 권한·provider 는 없어졌습니다 — 상대 AI 는 Fairy-Stockfish 하나뿐입니다. -->
 
@@ -34,6 +41,20 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- v1.0.13: 내려받기는 화면과 따로 도는 포그라운드 서비스(dataSync)가 맡습니다. -->
+        <service
+            android:name=".update.UpdateDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- '설치 준비 완료' 알림을 누르면 설치 화면만 띄우고 사라지는 화면 -->
+        <activity
+            android:name=".update.InstallApkActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:theme="@style/Theme.JiniJanggi.Install" />
 
         <activity
             android:name=".MainActivity"
