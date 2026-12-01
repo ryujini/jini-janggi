@@ -318,6 +318,24 @@ object RewardRules {
     fun completedPhotos(p: RewardProgress): Int =
         if (allDone(p)) PHOTO_COUNT else p.photoIndex
 
+    /**
+     * 이미 다 맞춘 사진 번호 목록(0부터, 완성한 순서).
+     * 사진첩이 이 목록으로 지난 보상을 다시 꺼내 보여 줍니다.
+     */
+    fun completedPhotoIndices(p: RewardProgress): List<Int> =
+        (0 until completedPhotos(p)).toList()
+
+    /** 사진첩에 크게 띄울 한 장 — 완성한 사진만 꺼낼 수 있습니다(아직이면 null). */
+    fun albumPhoto(p: RewardProgress, index: Int): RewardProgress? =
+        if (index in completedPhotoIndices(p)) RewardProgress(index, FULL_MASK) else null
+
+    /** 사진첩 탭에 쓰는 글자 — "완성한 보상 (2장)". */
+    fun albumLabel(p: RewardProgress): String =
+        "완성한 보상 (${completedPhotos(p)}장)"
+
+    /** 사진 한 장의 이름 — "1번째 사진". */
+    fun photoLabel(index: Int): String = "${index + 1}번째 사진"
+
     fun decode(text: String?): RewardProgress {
         if (text.isNullOrBlank()) return INITIAL
         val f = text.split(',')

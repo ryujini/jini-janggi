@@ -275,9 +275,11 @@ class Update107Test {
         assertEquals(1, PuzzleStage.BEGINNER.plies)
         assertEquals(3, PuzzleStage.NOVICE.plies)
         assertEquals(5, PuzzleStage.INTERMEDIATE.plies)
+        assertEquals(7, PuzzleStage.ADVANCED.plies)
         assertTrue(Puzzles.byStage(PuzzleStage.BEGINNER).size >= 3)
         assertTrue(Puzzles.byStage(PuzzleStage.NOVICE).size >= 3)
         assertTrue(Puzzles.byStage(PuzzleStage.INTERMEDIATE).size >= 3)
+        assertTrue(Puzzles.byStage(PuzzleStage.ADVANCED).size >= 12)
         assertEquals(Puzzles.ALL.size, Puzzles.ALL.map { it.id }.toSet().size)
     }
 
@@ -334,6 +336,7 @@ class Update107Test {
         assertEquals("입문", PuzzleStage.BEGINNER.label)
         assertEquals("초급", PuzzleStage.NOVICE.label)
         assertEquals("중급", PuzzleStage.INTERMEDIATE.label)
+        assertEquals("고급", PuzzleStage.ADVANCED.label)
         val p: Puzzle = Puzzles.ALL.first()
         assertEquals(Side.CHO, p.attacker)
         assertEquals(Side.HAN, p.defender)

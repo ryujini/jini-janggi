@@ -23,7 +23,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -237,9 +240,18 @@ fun RewardShowcase(progress: RewardProgress, alpha: Float, onTap: () -> Unit) {
     }
 }
 
-/** 보상 갤러리 — 홈에서 언제든 열어 지금까지 맞춘 사진을 봅니다. */
+/**
+ * 보상 갤러리 — 홈의 `보상` 이나 결과창의 `보상 보기` 로 열립니다.
+ *
+ * 위쪽 탭으로 두 가지를 오갑니다.
+ *   · **지금** — 지금 맞추고 있는 사진(퍼즐 조각)
+ *   · **완성한 보상 (N장)** — 이미 다 맞춰서 넘어간 사진들, 누르면 전체 화면으로 크게 감상
+ */
 @Composable
 fun RewardGalleryDialog(progress: RewardProgress, onClose: () -> Unit) {
+    var tab by remember { mutableStateOf(0) }
+    var viewer by remember { mutableStateOf(-1) }
+    val done = RewardRules.completedPhotoIndices(progress)
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier
@@ -259,63 +271,204 @@ fun RewardGalleryDialog(progress: RewardProgress, onClose: () -> Unit) {
                     fontSize = 20.sp,
                     color = Ink.cream
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "한 판 이길 때마다 퍼즐 조각 하나가 제자리에 맞춰집니다",
-                    color = Ink.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    textAlign = TextAlign.Center
-                )
+                Spacer(Modifier.height(6.dp))
+                // 탭 — 지금 맞추는 사진 / 이미 완성한 보상
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RewardTab(
+                        text = "지금",
+                        selected = tab == 0,
+                        onClick = { tab = 0 }
+                    )
+                    RewardTab(
+                        text = RewardRules.albumLabel(progress),
+                        selected = tab == 1,
+                        onClick = { tab = 1 }
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
-                RewardPhotoView(
-                    progress = progress,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(0.78f),
-                    corners = 14.dp
-                )
-                Spacer(Modifier.height(8.dp))
-                // 완성한 사진은 숫자 없이 작은 점으로만 표시합니다.
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    for (i in 0 until RewardRules.PHOTO_COUNT) {
-                        val done = i < RewardRules.completedPhotos(progress)
-                        val now = i == RewardRules.currentPhoto(progress) && !RewardRules.allDone(progress)
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(
-                                    when {
-                                        done -> Ink.gold
-                                        now -> Ink.gold.copy(alpha = 0.45f)
-                                        else -> Ink.chipFill
-                                    }
-                                )
-                                .border(
-                                    1.dp,
-                                    if (done || now) Ink.gold.copy(alpha = 0.7f) else Ink.chipBorder,
-                                    RoundedCornerShape(5.dp)
-                                )
+                if (tab == 0) {
+                    Text(
+                        "한 판 이길 때마다 퍼즐 조각 하나가 제자리에 맞춰집니다",
+                        color = Ink.muted,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    RewardPhotoView(
+                        progress = progress,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(0.78f),
+                        corners = 14.dp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    RewardPhotoDots(progress)
+                    if (RewardRules.allDone(progress)) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "모든 사진을 다 맞췄습니다!",
+                            color = Ink.gold,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
-                }
-                if (RewardRules.allDone(progress)) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "모든 사진을 다 맞췄습니다!",
-                        color = Ink.gold,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                } else {
+                    if (done.isEmpty()) {
+                        Text(
+                            "아직 완성한 사진이 없습니다.\n한 판 이기면 보상 사진의 조각이 하나씩 맞춰집니다.",
+                            color = Ink.muted,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    } else {
+                        Text(
+                            "완성한 사진을 누르면 전체 화면으로 크게 볼 수 있습니다",
+                            color = Ink.muted,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            for (i in done) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { viewer = i },
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    RewardPhotoView(
+                                        progress = RewardProgress(i, RewardRules.FULL_MASK),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(0.78f),
+                                        corners = 10.dp
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        RewardRules.photoLabel(i),
+                                        color = Ink.cream,
+                                        fontSize = 11.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            // 사진이 한두 장일 때 줄이 허전하지 않게 빈 자리를 채워 둡니다.
+                            repeat((RewardRules.PHOTO_COUNT - done.size).coerceAtLeast(0)) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onClose) { Text("닫기", color = Ink.gold) }
                 }
+            }
+        }
+    }
+
+    if (viewer >= 0) {
+        RewardPhotoViewerDialog(index = viewer, onClose = { viewer = -1 })
+    }
+}
+
+/** 갤러리 위쪽 탭 하나. */
+@Composable
+private fun RewardTab(text: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(11.dp)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(if (selected) Ink.selectedFill else Ink.chipFill)
+            .border(1.dp, if (selected) Ink.gold.copy(alpha = 0.75f) else Ink.chipBorder, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text,
+            color = if (selected) Ink.gold else Ink.muted,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+        )
+    }
+}
+
+/** 완성한 사진을 숫자 없이 작은 점으로만 보여 줍니다. */
+@Composable
+private fun RewardPhotoDots(progress: RewardProgress) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        for (i in 0 until RewardRules.PHOTO_COUNT) {
+            val done = i < RewardRules.completedPhotos(progress)
+            val now = i == RewardRules.currentPhoto(progress) && !RewardRules.allDone(progress)
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(
+                        when {
+                            done -> Ink.gold
+                            now -> Ink.gold.copy(alpha = 0.45f)
+                            else -> Ink.chipFill
+                        }
+                    )
+                    .border(
+                        1.dp,
+                        if (done || now) Ink.gold.copy(alpha = 0.7f) else Ink.chipBorder,
+                        RoundedCornerShape(5.dp)
+                    )
+            )
+        }
+    }
+}
+
+/** 완성한 보상 한 장을 전체 화면으로 크게 띄웁니다. */
+@Composable
+fun RewardPhotoViewerDialog(index: Int, onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF04100C).copy(alpha = 0.97f))
+                .clickable(onClick = onClose),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(0.94f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    RewardRules.photoLabel(index) + " — 보상",
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    letterSpacing = 1.sp,
+                    color = Color(0xFFFFE7A8)
+                )
+                Spacer(Modifier.height(10.dp))
+                RewardPhotoView(
+                    progress = RewardProgress(index, RewardRules.FULL_MASK),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.78f),
+                    corners = 18.dp
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "화면을 누르면 닫힙니다",
+                    color = Color(0xFFB9C6C0),
+                    fontSize = 11.sp
+                )
             }
         }
     }
