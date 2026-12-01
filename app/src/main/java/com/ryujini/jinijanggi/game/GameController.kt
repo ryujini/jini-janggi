@@ -1004,7 +1004,7 @@ class GameController(context: Context) {
                         EndKind.AI_RESIGN,
                         side.other,
                         "${side.other.korean} 승",
-                        "AI가 형세 판단으로 기권했습니다 (평가 -18점 이하)."
+                        "AI가 형세를 되돌릴 수 없다고 보고 기권했습니다."
                     )
                 )
                 return@launch
