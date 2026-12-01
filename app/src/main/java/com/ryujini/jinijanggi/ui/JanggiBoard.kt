@@ -316,10 +316,24 @@ private fun DrawScope.drawLocalSplit(
         center = center
     )
 
-    val cols = 5
-    val rows = 5
+    // 조각 사이로 드러나는 틈 — 판이 갈라진 자리에서 안쪽이 어둡게 가라앉습니다.
+    clipPath(Path().apply { addOval(box) }) {
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFF4A3413).copy(alpha = 0.55f * sc),
+                    Color(0xFF120B04).copy(alpha = 0.75f * sc)
+                ),
+                center = center,
+                radius = radius
+            )
+        )
+    }
+
+    val cols = 4
+    val rows = 4
     val rnd = Random(seed * 7919 + pos * 131 + 17)
-    val maxShift = geo.cell * 0.30f
+    val maxShift = geo.cell * 0.44f
     val wobble = FloatArray(cols * rows) { rnd.nextFloat() }
     clipPath(Path().apply { addOval(box) }) {
         for (r in 0 until rows) {
@@ -339,8 +353,11 @@ private fun DrawScope.drawLocalSplit(
                 val dist = kotlin.math.hypot(dx0, dy0).coerceAtLeast(geo.cell * 0.25f)
                 val w = wobble[r * cols + c]
                 val push = 0.55f + w * 0.95f
-                val dx = (dx0 / dist) * maxShift * sc * push
-                val dy = (dy0 / dist) * maxShift * sc * push
+                // 조각마다 제각각 흔들려, 틈이 격자처럼 보이지 않고 부서진 판처럼 보입니다.
+                val jitterX = (rnd.nextFloat() - 0.5f) * 0.85f * maxShift * sc
+                val jitterY = (rnd.nextFloat() - 0.5f) * 0.85f * maxShift * sc
+                val dx = (dx0 / dist) * maxShift * sc * push + jitterX
+                val dy = (dy0 / dist) * maxShift * sc * push + jitterY
                 val dstW = (sr - sl).roundToInt().coerceAtLeast(1)
                 val dstH = (sb - st).roundToInt().coerceAtLeast(1)
                 drawImage(
@@ -357,10 +374,23 @@ private fun DrawScope.drawLocalSplit(
 
     // 조각난 둘레에 맴도는 옅은 빛 — 잘린 자리가 도드라지지 않게
     drawCircle(
-        color = Color(0xFFFFE9B8).copy(alpha = 0.10f * sc),
+        color = Color(0xFFFFE9B8).copy(alpha = 0.12f * sc),
         radius = radius,
         center = center,
         style = Stroke(width = geo.cell * 0.05f)
+    )
+    // 갈라진 틈으로 비치는 어두운 금 — 조각이 떨어져 나간 느낌을 더합니다.
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFF2A1B08).copy(alpha = 0.10f * sc),
+                Color(0x002A1B08)
+            ),
+            center = center,
+            radius = radius * 0.95f
+        ),
+        radius = radius * 0.95f,
+        center = center
     )
 }
 
