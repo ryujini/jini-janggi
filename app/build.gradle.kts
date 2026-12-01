@@ -31,8 +31,8 @@ android {
         applicationId = "com.ryujini.jinijanggi"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10
-        versionName = "1.0.8"
+        versionCode = 11
+        versionName = "1.0.9"
 
         // v1.0.6: 설정의 'Google Gemini' 엔진이 쓰는 Gemini 키.
         // 저장소가 공개라 소스를 적지 않고, CI(GitHub Actions)의 secret 을 환경변수로 받아 심습니다.

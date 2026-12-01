@@ -475,23 +475,33 @@ private fun LevelDropdown(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
-    val shown = if (game.autoMode) "자동 " + (game.autoState?.grade ?: "") else game.level.label
+    // 한 번 자동 급수가 시작되면 급수는 잠깁니다 — 이 칸을 눌러도 드롭다운이 열리지 않습니다.
+    val locked = game.autoLevelLocked
+    val shown = when {
+        locked -> "🔒 자동 " + (game.autoStartGrade ?: game.autoState?.grade ?: "급수")
+        game.autoMode -> "자동 " + (game.autoState?.grade ?: "")
+        else -> game.level.label
+    }
     Box {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(if (compact) 32.dp else 40.dp)
                 .clip(shape)
-                .background(Ink.chipFill)
-                .border(1.dp, Ink.chipBorder, shape)
-                .clickable { expanded = true }
+                .background(if (locked) Ink.selectedFill else Ink.chipFill)
+                .border(
+                    if (locked) 1.4.dp else 1.dp,
+                    if (locked) Ink.gold.copy(alpha = 0.85f) else Ink.chipBorder,
+                    shape
+                )
+                .clickable(enabled = !locked) { expanded = true }
                 .padding(horizontal = if (compact) 9.dp else 12.dp, vertical = 0.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (compact) {
                 Text(
                     shown,
-                    color = if (game.autoMode) Ink.gold else Ink.cream,
+                    color = if (game.autoMode || locked) Ink.gold else Ink.cream,
                     fontSize = 14.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -502,23 +512,23 @@ private fun LevelDropdown(
                 Column(Modifier.weight(1f)) {
                     Text(
                         shown,
-                        color = if (game.autoMode) Ink.gold else Ink.cream,
+                        color = if (game.autoMode || locked) Ink.gold else Ink.cream,
                         fontSize = 14.sp,
                         lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        "자동 · 18급부터 9단까지 27단계",
+                        if (locked) "시작 급수는 바꿀 수 없습니다" else "자동 · 18급부터 9단까지 27단계",
                         color = Ink.muted,
                         fontSize = 10.sp,
                         lineHeight = 12.sp
                     )
                 }
             }
-            Text("▾", color = Ink.gold, fontSize = 16.sp, lineHeight = 18.sp)
+            Text(if (locked) "🔒" else "▾", color = Ink.gold, fontSize = if (locked) 12.sp else 16.sp, lineHeight = 18.sp)
         }
         DropdownMenu(
-            expanded = expanded,
+            expanded = expanded && !locked,
             onDismissRequest = { expanded = false },
             modifier = Modifier
                 .heightIn(max = 360.dp)

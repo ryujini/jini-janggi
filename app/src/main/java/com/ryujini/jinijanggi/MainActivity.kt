@@ -14,6 +14,7 @@ import com.ryujini.jinijanggi.game.GameRecord
 import com.ryujini.jinijanggi.game.Puzzle
 import com.ryujini.jinijanggi.game.PuzzleController
 import com.ryujini.jinijanggi.ui.GameScreen
+import com.ryujini.jinijanggi.ui.Haptics
 import com.ryujini.jinijanggi.ui.HistoryScreen
 import com.ryujini.jinijanggi.ui.InterstitialHelper
 import com.ryujini.jinijanggi.ui.JiniJanggiTheme
@@ -45,7 +46,10 @@ class MainActivity : ComponentActivity() {
         puzzles = PuzzleController(this)
         ads = InterstitialHelper(this)
         SoundFx.init(this)
-        MusicPlayer.init(this, game.bgm)
+        // 진동 — 대국 중 손맛(알 선택·착수·잡기·판 쪼개짐·장군·종료)
+        Haptics.init(this)
+        // 배경음악 — 크리스마스 이브·크리스마스에는 설정이 켜져 있으면 캐럴이 흐릅니다.
+        MusicPlayer.init(this, game.bgm, game.christmasCarol)
         // 광고 SDK 초기화. 실패해도 게임은 그대로 돌아갑니다.
         runCatching { MobileAds.initialize(this) { } }
         // 저장된 대국이 있으면 곧바로 대국창으로 이어 둡니다.
@@ -142,6 +146,7 @@ class MainActivity : ComponentActivity() {
         game.close()
         puzzles.close()
         SoundFx.release()
+        Haptics.release()
         MusicPlayer.release()
         super.onDestroy()
     }

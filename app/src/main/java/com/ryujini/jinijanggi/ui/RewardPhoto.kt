@@ -1,9 +1,11 @@
 package com.ryujini.jinijanggi.ui
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,13 +28,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -46,7 +53,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.ryujini.jinijanggi.R
+import com.ryujini.jinijanggi.game.PhotoRegion
 import com.ryujini.jinijanggi.game.RewardProgress
+import com.ryujini.jinijanggi.game.RewardRegions
 import com.ryujini.jinijanggi.game.RewardRules
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -55,8 +64,11 @@ import kotlin.random.Random
 /**
  * 5승 사진 보상.
  *
- * 사진 한 장을 다섯 칸으로 나누어, 이긴 만큼 위에서부터 한 칸씩 가림막이 걷힙니다.
- * 다 걷히면(5승) 다음 사진으로 넘어갑니다.
+ * 사진 한 장을 **다섯 구역**으로 나누어, 이긴 만큼 아직 안 열린 구역 중 하나가 무작위로 걷힙니다.
+ * 가려진 구역은 어두운 막이 아니라 **밝고 부드러운 구름·안개**로 덮여 있어,
+ * 원본 사진이 흐릿하게 비쳐 보입니다.
+ *
+ * 화면에는 사진 개수·칸 수 같은 숫자를 쓰지 않습니다. 사진만 깔끔하게 보입니다.
  */
 @Composable
 fun RewardPhotoView(
@@ -68,7 +80,8 @@ fun RewardPhotoView(
     val res = LocalContext.current.resources
     val index = RewardRules.currentPhoto(progress)
     val photo = remember(index) { loadRewardPhoto(res, index) }
-    val revealed = RewardRules.currentRevealed(progress)
+    val sharp = remember(index, photo) { photo?.asImageBitmap() }
+    val mask = RewardRules.currentMask(progress)
     val shape = RoundedCornerShape(corners)
 
     Box(
@@ -78,52 +91,34 @@ fun RewardPhotoView(
             .border(1.dp, Ink.chipBorder, shape)
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            if (photo == null) {
+            if (sharp == null) {
                 drawRect(Ink.nightSoft)
                 return@Canvas
             }
-            drawCover(photo)
-            val bandH = size.height / RewardRules.STEPS
-            for (i in 0 until RewardRules.STEPS) {
-                val top = i * bandH
-                if (i < revealed) {
-                    drawSeam(top, bandH, i == revealed - 1)
-                } else {
-                    drawFrostedBand(top, bandH)
-                }
+            drawCover(sharp)
+            // 그 위에 밝은 구름과 안개 (덮인 구역을 한 덩이로 이어서)
+            drawAllClouds(mask)
+            // 걷힌 구역과 구름 사이의 아주 옅은 빛 — 경계가 부드럽게 이어집니다.
+            for (i in RewardRegions.ALL.indices) {
+                if (mask and (1 shl i) == 0) continue
+                drawClearedEdge(RewardRegions.ALL[i])
             }
-            if (revealed == 0 && showLockHint) {
+            if (RewardRules.currentRevealed(progress) == 0 && showLockHint) {
                 drawLockBadge()
             }
-        }
-        // 왼쪽 위 사진 번호
-        Box(
-            modifier = Modifier
-                .padding(8.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0x99000000))
-                .padding(horizontal = 7.dp, vertical = 3.dp)
-        ) {
-            Text(
-                "사진 ${index + 1}/${RewardRules.PHOTO_COUNT} · ${RewardRules.stepLabel(progress)}",
-                color = Color(0xFFF3E3BC),
-                fontSize = 10.sp,
-                lineHeight = 12.sp,
-                fontWeight = FontWeight.SemiBold
-            )
         }
     }
 }
 
-private fun loadRewardPhoto(res: android.content.res.Resources, index: Int): ImageBitmap? {
+private fun loadRewardPhoto(res: android.content.res.Resources, index: Int): Bitmap? {
     val id = when (index) {
         0 -> R.drawable.reward_1
         1 -> R.drawable.reward_2
         else -> R.drawable.reward_3
     }
     return runCatching {
-        val opts = BitmapFactory.Options().apply { inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 }
-        BitmapFactory.decodeResource(res, id, opts)?.asImageBitmap()
+        val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        BitmapFactory.decodeResource(res, id, opts)
     }.getOrNull()
 }
 
@@ -141,83 +136,212 @@ private fun DrawScope.drawCover(photo: ImageBitmap) {
         drawImage(
             image = photo,
             dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
-            dstSize = IntSize(w.roundToInt(), h.roundToInt())
+            dstSize = IntSize(w.roundToInt(), h.roundToInt()),
+            filterQuality = FilterQuality.Low
         )
     }
 }
 
-/** 아직 가려진 한 칸 — 흐린 유리처럼 덮습니다. */
-private fun DrawScope.drawFrostedBand(top: Float, bandH: Float) {
-    val rnd = Random((top * 31f).roundToInt())
+/**
+ * 가려진 구역 전체를 **하나의 안개 덩이**로 덮습니다.
+ *
+ * - 덮인 구역끼리 맞닿은 곳은 선 없이 이어지고,
+ * - 사진이 드러난 쪽 경계는 바깥으로 갈수록 투명해져 구름처럼 스러집니다.
+ * - 그 위에 몽글몽글한 구름 덩이를 얹습니다.
+ * 안개는 불투명하지 않아 원본 사진이 흐릿하게 비칩니다.
+ */
+private fun DrawScope.drawAllClouds(mask: Int) {
+    val covered = RewardRegions.ALL.indices.filter { mask and (1 shl it) == 0 }
+    if (covered.isEmpty()) return
+    val core = 0.56f
+    val f = size.height * 0.075f
+    val cool = Color(0xFFF3F8FB)
+    val deep = Color(0xFFE6EFF3)
+
+    data class Box(val l: Float, val t: Float, val r: Float, val b: Float, val seed: Int,
+                   val openL: Boolean, val openR: Boolean, val openT: Boolean, val openB: Boolean)
+
+    val boxes = covered.map { i ->
+        val region = RewardRegions.ALL[i]
+        val l = region.left * size.width
+        val t = region.top * size.height
+        val r = region.right * size.width
+        val b = region.bottom * size.height
+        Box(
+            l = l, t = t, r = r, b = b, seed = i,
+            openL = !isCovered(mask, region.left - 0.01f, region.centerY),
+            openR = !isCovered(mask, region.right + 0.01f, region.centerY),
+            openT = !isCovered(mask, region.centerX, region.top - 0.01f),
+            openB = !isCovered(mask, region.centerX, region.bottom + 0.01f)
+        )
+    }
+
+    // 1) 안개 몸통 — 덮인 구역을 한 덩이로 이어 그립니다(맞닿은 곳에 선이 생기지 않음).
+    val body = Path()
+    for (bx in boxes) {
+        val l = if (bx.openL) bx.l + f else bx.l
+        val r = if (bx.openR) bx.r - f else bx.r
+        val t = if (bx.openT) bx.t + f else bx.t
+        val b = if (bx.openB) bx.b - f else bx.b
+        if (r > l && b > t) body.addRect(Rect(l, t, r, b))
+    }
+    if (!body.isEmpty) {
+        clipPath(body) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = core * 0.96f),
+                        cool.copy(alpha = core),
+                        deep.copy(alpha = core * 0.98f)
+                    ),
+                    startY = 0f,
+                    endY = size.height
+                ),
+                topLeft = Offset.Zero,
+                size = size
+            )
+        }
+    }
+
+    // 2) 사진이 드러난 쪽 경계 — 바깥으로 갈수록 투명해지는 안개
+    for (bx in boxes) {
+        if (bx.openT) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0f), Color.White.copy(alpha = core)),
+                    startY = bx.t, endY = bx.t + f
+                ),
+                topLeft = Offset(bx.l, bx.t),
+                size = Size(bx.r - bx.l, f)
+            )
+        }
+        if (bx.openB) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    listOf(deep.copy(alpha = core), deep.copy(alpha = 0f)),
+                    startY = bx.b - f, endY = bx.b
+                ),
+                topLeft = Offset(bx.l, bx.b - f),
+                size = Size(bx.r - bx.l, f)
+            )
+        }
+        if (bx.openL) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    listOf(Color.White.copy(alpha = 0f), Color.White.copy(alpha = core)),
+                    startX = bx.l, endX = bx.l + f
+                ),
+                topLeft = Offset(bx.l, bx.t),
+                size = Size(f, bx.b - bx.t)
+            )
+        }
+        if (bx.openR) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    listOf(Color.White.copy(alpha = core), Color.White.copy(alpha = 0f)),
+                    startX = bx.r - f, endX = bx.r
+                ),
+                topLeft = Offset(bx.r - f, bx.t),
+                size = Size(f, bx.b - bx.t)
+            )
+        }
+    }
+
+    // 3) 몽글몽글한 구름 덩이 — 덮인 구역마다 부풀어 오른 구름
+    for (bx in boxes) {
+        val rnd = Random(bx.seed * 977 + 31)
+        val w = bx.r - bx.l
+        val h = bx.b - bx.t
+        for (row in 0 until 3) {
+            for (col in 0 until 3) {
+                val rad = minOf(w, h) * (0.24f + rnd.nextFloat() * 0.14f)
+                val minX = bx.l + rad * 0.6f
+                val maxX = (bx.r - rad * 0.6f).coerceAtLeast(minX)
+                val minY = bx.t + rad * 0.6f
+                val maxY = (bx.b - rad * 0.6f).coerceAtLeast(minY)
+                val cx = minX + (maxX - minX) * ((col + 0.5f) / 3f + (rnd.nextFloat() - 0.5f) * 0.4f)
+                val cy = minY + (maxY - minY) * ((row + 0.5f) / 3f + (rnd.nextFloat() - 0.5f) * 0.4f)
+                val a = 0.22f + rnd.nextFloat() * 0.20f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = a),
+                            cool.copy(alpha = a * 0.70f),
+                            Color(0x00FFFFFF)
+                        ),
+                        center = Offset(cx, cy),
+                        radius = rad
+                    ),
+                    radius = rad,
+                    center = Offset(cx, cy)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFAFC4CD).copy(alpha = 0.09f),
+                            Color(0x00AFC4CD)
+                        ),
+                        center = Offset(cx, cy + rad * 0.45f),
+                        radius = rad * 0.7f
+                    ),
+                    radius = rad * 0.7f,
+                    center = Offset(cx, cy + rad * 0.45f)
+                )
+            }
+        }
+    }
+}
+
+/** 비율 좌표([x],[y]) 가 **덮인** 구역 안인가. */
+private fun isCovered(mask: Int, x: Float, y: Float): Boolean {
+    val cx = x.coerceIn(0f, 1f)
+    val cy = y.coerceIn(0f, 1f)
+    for (i in RewardRegions.ALL.indices) {
+        if (mask and (1 shl i) != 0) continue
+        val region = RewardRegions.ALL[i]
+        if (cx >= region.left && cx <= region.right && cy >= region.top && cy <= region.bottom) return true
+    }
+    return false
+}
+
+/** 걷힌 구역의 가장자리에 아주 옅은 빛을 둘러 사진과 구름이 자연스럽게 이어지게 합니다. */
+private fun DrawScope.drawClearedEdge(region: PhotoRegion) {
+    val l = region.left * size.width
+    val t = region.top * size.height
+    val r = region.right * size.width
+    val b = region.bottom * size.height
+    val w = r - l
+    val h = b - t
+    if (w <= 0f || h <= 0f) return
+    val glow = max(w, h) * 0.14f
+    // 안쪽에서 바깥으로 옅어지는 빛 — 구름 경계에 스며듭니다.
     drawRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(Color(0xF00A120E), Color(0xF2142018), Color(0xF00A120E)),
-            startY = top,
-            endY = top + bandH
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0x00FFFFFF), Color.White.copy(alpha = 0.12f), Color(0x00FFFFFF)),
+            center = Offset(l + w / 2f, t + h / 2f),
+            radius = max(w, h) * 0.62f
         ),
-        topLeft = Offset(0f, top),
-        size = Size(size.width, bandH)
-    )
-    // 흐린 유리 결 — 비스듬한 가는 선
-    var x = -size.height
-    while (x < size.width) {
-        drawLine(
-            color = Color.White.copy(alpha = 0.05f),
-            start = Offset(x, top),
-            end = Offset(x + bandH * 0.7f, top + bandH),
-            strokeWidth = 1.2f
-        )
-        x += 9f
-    }
-    // 군데군데 반짝이는 물방울
-    repeat(10) {
-        val cx = rnd.nextFloat() * size.width
-        val cy = top + rnd.nextFloat() * bandH
-        drawCircle(Color.White.copy(alpha = 0.05f + rnd.nextFloat() * 0.05f), 1.8f + rnd.nextFloat() * 2.6f, Offset(cx, cy))
-    }
-    drawLine(
-        color = Color.Black.copy(alpha = 0.55f),
-        start = Offset(0f, top),
-        end = Offset(size.width, top),
-        strokeWidth = 2f
+        topLeft = Offset(l - glow, t - glow),
+        size = Size(w + glow * 2f, h + glow * 2f)
     )
 }
 
-/** 걷힌 칸의 경계 — 어디까지 열렸는지 금빛 선으로 표시합니다. */
-private fun DrawScope.drawSeam(top: Float, bandH: Float, last: Boolean) {
-    if (!last) return
-    val y = top + bandH
-    drawLine(
-        color = Color(0xFFFFD98A).copy(alpha = 0.85f),
-        start = Offset(0f, y),
-        end = Offset(size.width, y),
-        strokeWidth = 2.5f,
-        cap = StrokeCap.Round
-    )
-    drawLine(
-        color = Color.White.copy(alpha = 0.25f),
-        start = Offset(0f, y + 3f),
-        end = Offset(size.width, y + 3f),
-        strokeWidth = 1.2f
-    )
-}
-
-/** 아직 한 칸도 안 열렸을 때 가운데에 띄우는 자물쇠. */
+/** 아직 한 구역도 안 열렸을 때 가운데에 띄우는 자물쇠. */
 private fun DrawScope.drawLockBadge() {
     val c = Offset(size.width / 2f, size.height / 2f)
     val r = minOf(size.width, size.height) * 0.11f
-    drawCircle(Color(0xCC0A120E), r * 1.5f, c)
-    drawCircle(Ink.gold.copy(alpha = 0.7f), r * 1.5f, c, style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
+    drawCircle(Color(0xE6FFFFFF), r * 1.5f, c)
+    drawCircle(Ink.gold.copy(alpha = 0.55f), r * 1.5f, c, style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
     // 몸통
     drawRoundRect(
-        color = Color(0xFFF3E3BC),
+        color = Color(0xFF8A7434),
         topLeft = Offset(c.x - r * 0.55f, c.y - r * 0.05f),
         size = Size(r * 1.1f, r * 0.85f),
         cornerRadius = androidx.compose.ui.geometry.CornerRadius(r * 0.16f)
     )
     // 고리
     drawArc(
-        color = Color(0xFFF3E3BC),
+        color = Color(0xFF8A7434),
         startAngle = 180f,
         sweepAngle = 180f,
         useCenter = false,
@@ -227,17 +351,51 @@ private fun DrawScope.drawLockBadge() {
     )
 }
 
-/** 결과창에 곁들이는 작은 보상 사진. */
+/**
+ * 이겼을 때 보상 사진만 단독으로 크게 띄우는 연출.
+ * [alpha] 로 서서히 나타났다가 스르르 사라집니다.
+ */
 @Composable
-fun RewardPhotoThumb(progress: RewardProgress, height: Dp = 132.dp) {
-    RewardPhotoView(
-        progress = progress,
+fun RewardShowcase(progress: RewardProgress, alpha: Float, onTap: () -> Unit) {
+    if (alpha <= 0.01f) return
+    Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .height(height),
-        corners = 10.dp,
-        showLockHint = false
-    )
+            .fillMaxSize()
+            .background(Color(0xFF04100C).copy(alpha = 0.90f * alpha))
+            .clickable(onClick = onTap),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .graphicsAlpha(alpha),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                "보상",
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 26.sp,
+                letterSpacing = 4.sp,
+                color = Color(0xFFFFE7A8)
+            )
+            Spacer(Modifier.height(12.dp))
+            RewardPhotoView(
+                progress = progress,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.78f),
+                corners = 20.dp,
+                showLockHint = false
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "화면을 누르면 넘어갑니다",
+                color = Color(0xFFB9C6C0),
+                fontSize = 11.sp
+            )
+        }
+    }
 }
 
 /** 보상 갤러리 — 홈에서 언제든 열어 지금까지 열린 사진을 봅니다. */
@@ -256,7 +414,7 @@ fun RewardGalleryDialog(progress: RewardProgress, onClose: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    "5승 보상",
+                    "보상",
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold,
                     fontSize = 20.sp,
@@ -264,7 +422,7 @@ fun RewardGalleryDialog(progress: RewardProgress, onClose: () -> Unit) {
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "한 판 이길 때마다 흐린 칸이 하나씩 걷힙니다 · 한 장에 5승",
+                    "한 판 이길 때마다 구름이 한 구역씩 걷힙니다",
                     color = Ink.muted,
                     fontSize = 11.sp,
                     lineHeight = 14.sp,
@@ -279,53 +437,37 @@ fun RewardGalleryDialog(progress: RewardProgress, onClose: () -> Unit) {
                     corners = 14.dp
                 )
                 Spacer(Modifier.height(8.dp))
+                // 완성한 사진은 숫자 없이 작은 점으로만 표시합니다.
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     for (i in 0 until RewardRules.PHOTO_COUNT) {
-                        val current = RewardRules.currentPhoto(progress)
                         val done = i < RewardRules.completedPhotos(progress)
-                        val now = i == current && !RewardRules.allDone(progress)
+                        val now = i == RewardRules.currentPhoto(progress) && !RewardRules.allDone(progress)
                         Box(
                             modifier = Modifier
-                                .size(width = 46.dp, height = 22.dp)
-                                .clip(RoundedCornerShape(7.dp))
+                                .size(9.dp)
+                                .clip(RoundedCornerShape(5.dp))
                                 .background(
                                     when {
-                                        done -> Ink.gold.copy(alpha = 0.18f)
-                                        now -> Ink.selectedFill
+                                        done -> Ink.gold
+                                        now -> Ink.gold.copy(alpha = 0.45f)
                                         else -> Ink.chipFill
                                     }
                                 )
                                 .border(
                                     1.dp,
-                                    when {
-                                        done || now -> Ink.gold.copy(alpha = 0.8f)
-                                        else -> Ink.chipBorder
-                                    },
-                                    RoundedCornerShape(7.dp)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                when {
-                                    done -> "${i + 1} 완성"
-                                    now -> "${i + 1} · ${RewardRules.stepLabel(progress)}"
-                                    else -> "${i + 1} 잠김"
-                                },
-                                color = if (done || now) Ink.cream else Ink.muted.copy(alpha = 0.7f),
-                                fontSize = 9.sp,
-                                lineHeight = 10.sp,
-                                maxLines = 1
-                            )
-                        }
+                                    if (done || now) Ink.gold.copy(alpha = 0.7f) else Ink.chipBorder,
+                                    RoundedCornerShape(5.dp)
+                                )
+                        )
                     }
                 }
                 if (RewardRules.allDone(progress)) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "세 장을 모두 열었습니다!",
+                        "모든 사진을 열었습니다!",
                         color = Ink.gold,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -340,24 +482,27 @@ fun RewardGalleryDialog(progress: RewardProgress, onClose: () -> Unit) {
     }
 }
 
-/** 홈 화면 아래쪽 보상 버튼에 띄울 짧은 진행도(예: "3/5"). */
+/** 홈 화면 아래쪽 보상 버튼에 띄울 글자 — 숫자 없이 "보상" 만. */
 @Composable
 fun RewardBadge(progress: RewardProgress, modifier: Modifier = Modifier) {
-    val done = RewardRules.completedPhotos(progress)
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         Text(
-            if (RewardRules.allDone(progress)) "보상 완성" else "보상 ${done + 1}/${RewardRules.PHOTO_COUNT}",
+            "보상",
             color = Ink.cream,
             fontSize = 14.sp,
             lineHeight = 16.sp
         )
         Spacer(Modifier.width(5.dp))
         Text(
-            RewardRules.stepLabel(progress),
+            if (RewardRules.allDone(progress)) "✦" else "❄",
             color = Ink.gold,
-            fontSize = 12.sp,
-            lineHeight = 14.sp,
+            fontSize = 13.sp,
+            lineHeight = 15.sp,
             fontWeight = FontWeight.SemiBold
         )
     }
 }
+
+/** 알파를 그대로 적용하는 그래픽 레이어. */
+private fun Modifier.graphicsAlpha(alpha: Float): Modifier =
+    this.graphicsLayer { this.alpha = alpha.coerceIn(0f, 1f) }

@@ -4,6 +4,8 @@
     <!-- 광고(Google AdMob)를 불러오기 위한 인터넷 권한 · 업데이트·모델 내려받기에도 씁니다 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 대국 중 진동(알 선택·착수·기물 잡기·차 잡힐 때 판 쪼개짐·장군·대국 종료) -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 설정의 '업데이트' 에서 새 APK 를 내려받아 설치 화면을 띄우기 위한 권한 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 

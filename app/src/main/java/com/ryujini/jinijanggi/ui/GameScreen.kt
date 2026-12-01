@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,23 +62,35 @@ import com.ryujini.jinijanggi.game.RewardRules
 import com.ryujini.jinijanggi.game.Rules
 import com.ryujini.jinijanggi.game.Side
 import com.ryujini.jinijanggi.game.TimeControl
+import com.ryujini.jinijanggi.game.WeatherKind
+import com.ryujini.jinijanggi.game.WeatherRules
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
 
 @Composable
 fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Unit) {
-    val view = LocalView.current
     SideEffect {
-        game.haptic = { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
-        // 차가 잡히는 순간처럼 묵직한 진동이 필요할 때
-        game.hapticStrong = { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+        // 진동 — 알 선택·착수·기물 잡기·판 쪼개짐·장군·대국 종료마다 손맛을 달리합니다.
+        game.haptics = { kind -> Haptics.fire(kind) }
     }
     var showInfo by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var askResign by remember { mutableStateOf(false) }
     var showResult by remember { mutableStateOf(false) }
+    var showRewardGallery by remember { mutableStateOf(false) }
+    // 이겼을 때 보상 사진만 단독으로 크게 보여 주는 연출
+    var showcase by remember { mutableStateOf(false) }
+    var skipShowcase by remember { mutableStateOf(false) }
+    val showcaseAlpha = remember { Animatable(0f) }
+
+    // 대국 중 가끔 찾아오는 눈·비
+    var weatherKind by remember { mutableStateOf(WeatherKind.NONE) }
+    var weatherSeed by remember { mutableStateOf(0) }
+    var weatherDuration by remember { mutableStateOf(1L) }
+    val weatherProgress = remember { Animatable(0f) }
 
     // 판이 끝나면 다음에 보여 줄 전면 광고를 미리 불러 둡니다.
     LaunchedEffect(game.status.over) {
@@ -92,14 +105,51 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
         ads?.showThen { }
     }
 
-    // 결과 연출(승리 꽃가루 / 패배 비네팅)을 먼저 보여 주고, 잠시 뒤 결과창을 띄웁니다.
+    // 결과 연출 — 이겼을 때는 보상 사진을 단독으로 크게 보여 주고(약 2초), 스르르 사라진 뒤 결과창을 띄웁니다.
     LaunchedEffect(game.status.kind) {
         if (!game.status.over) {
             showResult = false
+            showcase = false
             return@LaunchedEffect
         }
-        delay(2400)
-        showResult = true
+        skipShowcase = false
+        val outcome = game.status.outcome(game.mySide)
+        val photo = game.rewardShow
+        if (outcome == Outcome.WIN && photo != null) {
+            showcase = true
+            showcaseAlpha.snapTo(0f)
+            showcaseAlpha.animateTo(1f, tween(REWARD_FADE_IN_MS))
+            // 약 2초 머금되, 화면을 누르면 바로 넘어갑니다.
+            var waited = 0L
+            while (waited < REWARD_HOLD_MS && !skipShowcase) {
+                delay(50)
+                waited += 50
+            }
+            showcaseAlpha.animateTo(0f, tween(REWARD_FADE_OUT_MS, easing = LinearEasing))
+            showcase = false
+            showResult = true
+        } else {
+            delay(2400)
+            showResult = true
+        }
+    }
+
+    // 대국 중 가끔 눈·비가 내립니다(15~25초).
+    LaunchedEffect(game.inGame) {
+        weatherKind = WeatherKind.NONE
+        if (!game.inGame) return@LaunchedEffect
+        while (isActive) {
+            delay(WeatherRules.gapMs())
+            if (!game.inGame || game.status.over) continue
+            val kind = WeatherRules.pick()
+            val duration = WeatherRules.durationMs()
+            weatherSeed = Random.nextInt(1, 1_000_000)
+            weatherDuration = duration
+            weatherKind = kind
+            weatherProgress.snapTo(0f)
+            weatherProgress.animateTo(1f, tween(duration.toInt(), easing = LinearEasing))
+            weatherKind = WeatherKind.NONE
+        }
     }
 
     // 알이 미끄러지는 애니메이션(사용자 수·AI 수 모두).
@@ -116,10 +166,11 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
         MoveAnimationUi(it.move, it.piece, it.captured, progress.value)
     }
 
-    // 장군! — 보드 흔들림
+    // 장군! — 약 0.5초 뒤에 보드가 흔들립니다(알이 착지할 즈음).
     val shake = remember { Animatable(0f) }
     LaunchedEffect(game.checkSeq) {
         if (game.checkSeq <= 0) return@LaunchedEffect
+        delay(GameController.CHECK_IMPACT_DELAY_MS)
         shake.snapTo(0f)
         repeat(3) { i ->
             shake.animateTo(if (i % 2 == 0) 1f else -1f, tween(56, easing = LinearEasing))
@@ -127,21 +178,11 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
         shake.animateTo(0f, tween(90))
     }
 
-    // 차가 잡히면 판이 여러 조각으로 갈라졌다가(약 0.8초) 다시 원복됩니다.
+    // 차가 잡히면 판이 여러 조각으로 갈라졌다가(약 0.8초) 반드시 원래대로 돌아옵니다.
     val split = remember { Animatable(0f) }
     LaunchedEffect(game.splitSeq) {
         if (game.splitSeq <= 0) return@LaunchedEffect
-        split.snapTo(0f)
-        split.animateTo(
-            1f,
-            animationSpec = keyframes {
-                durationMillis = SPLIT_ANIM_MS.toInt()
-                0f at 0
-                1f at 200 using FastOutSlowInEasing
-                1f at 430
-                0f at SPLIT_ANIM_MS.toInt() using FastOutSlowInEasing
-            }
-        )
+        SplitAnimation.run(split)
     }
 
     Box(
@@ -198,11 +239,26 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                     anim = animUi,
                     split = split.value,
                     splitEvent = game.splitSeq,
+                    weather = weatherKind,
+                    wet = WeatherRules.wetness(
+                        (weatherProgress.value * weatherDuration).toLong(),
+                        weatherDuration
+                    ),
+                    weatherSeed = weatherSeed,
                     onTap = { game.onSquare(it) },
                     modifier = Modifier
                         .size(boardW, boardH)
                         .align(Alignment.Center)
                         .graphicsLayer { translationX = shake.value * 7f }
+                )
+                // 눈송이·빗줄기는 판 위에 그립니다(알과 격자선을 가리지 않게 가늘게).
+                WeatherOverlay(
+                    kind = weatherKind,
+                    progress = weatherProgress.value,
+                    seed = weatherSeed,
+                    modifier = Modifier
+                        .size(boardW, boardH)
+                        .align(Alignment.Center)
                 )
             }
 
@@ -232,8 +288,19 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                 outcome = game.status.outcome(game.mySide),
                 title = game.status.title,
                 detail = game.status.detail,
-                onTap = { showResult = true }
+                onTap = { if (!showcase) showResult = true }
             )
+        }
+
+        // 이겼을 때 — 보상 사진만 단독으로 크게, 약 2초 뒤 스르르 닫히고 결과창이 뜹니다.
+        if (showcase) {
+            game.rewardShow?.let { photo ->
+                RewardShowcase(
+                    progress = photo,
+                    alpha = showcaseAlpha.value,
+                    onTap = { skipShowcase = true }
+                )
+            }
         }
     }
 
@@ -282,17 +349,14 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                         }
                     }
                     if (outcome == Outcome.WIN) {
-                        Spacer(Modifier.height(8.dp))
-                        RewardPhotoThumb(game.reward, 128.dp)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "사진 ${RewardRules.currentPhoto(game.reward) + 1}/${RewardRules.PHOTO_COUNT} · ${RewardRules.stepLabel(game.reward)}" +
-                                if (RewardRules.allDone(game.reward)) " · 모두 완성!"
-                                else " · 한 판 더 이기면 한 칸 더 공개",
-                            color = Ink.muted,
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp
-                        )
+                        Spacer(Modifier.height(6.dp))
+                        // 사진 개수·칸 수 같은 숫자 대신 '보상 보기' 만 둘니다.
+                        TextButton(
+                            onClick = { showRewardGallery = true },
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text("보상 보기", color = Ink.gold, fontSize = 13.sp)
+                        }
                     }
                 }
             },
@@ -303,6 +367,10 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                 }
             }
         )
+    }
+
+    if (showRewardGallery) {
+        RewardGalleryDialog(progress = game.reward, onClose = { showRewardGallery = false })
     }
 
     if (askResign) {
@@ -331,6 +399,11 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
             onOpenInfo = {
                 showSettings = false
                 showInfo = true
+            },
+            // 전체 초기화를 하면 대국 화면을 떠나 홈으로 돌아갑니다(진행 중인 대국도 지워집니다).
+            onReset = {
+                showSettings = false
+                onLeave()
             }
         )
     }
@@ -345,8 +418,10 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
 /** 진 판이 끝나고 전면 광고가 뜨기까지의 여유(결과 연출을 먼저 보여 줍니다). */
 private const val LOSE_AD_DELAY_MS = 1600L
 
-/** 차가 잡힐 때 판이 쪼개졌다 원복되는 시간(ms). */
-private const val SPLIT_ANIM_MS = 800L
+/** 이긴 판의 보상 사진 단독 연출 — 나타나는 시간, 머무는 시간, 스르르 사라지는 시간(ms). */
+private const val REWARD_FADE_IN_MS = 320
+private const val REWARD_HOLD_MS = 2_000L
+private const val REWARD_FADE_OUT_MS = 620
 
 @Composable
 private fun CheckBanner(seq: Int) {
@@ -357,6 +432,8 @@ private fun CheckBanner(seq: Int) {
 
     LaunchedEffect(seq) {
         if (seq <= 0) return@LaunchedEffect
+        // 알이 착지할 즈음(약 0.5초 뒤)에 배너와 섬광이 터집니다.
+        delay(GameController.CHECK_IMPACT_DELAY_MS)
         key += 1
         visible = true
         scale.snapTo(0.55f)

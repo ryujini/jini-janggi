@@ -56,6 +56,7 @@ import com.ryujini.jinijanggi.game.Move
 import com.ryujini.jinijanggi.game.Piece
 import com.ryujini.jinijanggi.game.Rules
 import com.ryujini.jinijanggi.game.Side
+import com.ryujini.jinijanggi.game.WeatherKind
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -91,6 +92,11 @@ fun JanggiBoardView(
     split: Float = 0f,
     /** 쪼개짐 연출이 시작될 때마다 늘어나는 신호(조각 모양을 새로 만드는 씨앗). */
     splitEvent: Int = 0,
+    /** 대국 중 찾아오는 날씨 — 판 가장자리에 눈·물기가 살짝 묻습니다. */
+    weather: WeatherKind = WeatherKind.NONE,
+    /** 판에 묻은 정도(0~1). 스멀스멀 올라갔다가 서서히 녹습니다. */
+    wet: Float = 0f,
+    weatherSeed: Int = 0,
     onTap: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -138,6 +144,8 @@ fun JanggiBoardView(
             drawGrid(geo, boardStyle)
             drawPalaces(geo, boardStyle)
             drawFlowerDots(geo, boardStyle)
+            // 날씨 — 판 나무 위에 눈·물기가 살짝 묻습니다(알·격자선보다 아래에 그려 가리지 않습니다).
+            drawBoardWeather(geo, weather, wet, weatherSeed)
             drawLastMoveUnder(geo, boardStyle, lastMove, userSide)
             if (hint != null && !hint.isPass) drawHint(geo, hint, userSide)
 
@@ -342,9 +350,9 @@ private class Geo(val w: Float, val h: Float) {
 private fun DrawScope.drawBoardWood(geo: Geo, style: BoardStyle, wood: ImageBitmap?) {
     if (style.photo && wood != null) {
         // 사진과 같은 원목 텍스처 한 장을 판 전체에 깝니다(격자는 그 위에 그립니다).
-        val radius = CornerRadius(geo.frame * 0.9f)
+        val radius = CornerRadius(geo.frame * 1.6f)
         val outline = Path().apply {
-            addRoundRect(RoundRect(0f, 0f, geo.w, geo.h, radius, radius))
+            addRoundRect(RoundRect(0.6f, 0.6f, geo.w - 0.6f, geo.h - 0.6f, radius, radius))
         }
         clipPath(outline) {
             drawImage(
@@ -356,10 +364,18 @@ private fun DrawScope.drawBoardWood(geo: Geo, style: BoardStyle, wood: ImageBitm
                 filterQuality = FilterQuality.High
             )
         }
+        // 바깥 테두리는 **얇은 한 줄** — 안쪽에 은은한 빛 한 줄만 더해 정갈한 입체감을 냅니다.
         drawPath(
             outline,
-            style.frameEdge.copy(alpha = 0.85f),
-            style = Stroke(width = 2.2f)
+            style.frameEdge.copy(alpha = 0.80f),
+            style = Stroke(width = 2.0f)
+        )
+        drawPath(
+            Path().apply {
+                addRoundRect(RoundRect(2.2f, 2.2f, geo.w - 2.2f, geo.h - 2.2f, radius, radius))
+            },
+            Color.White.copy(alpha = 0.13f),
+            style = Stroke(width = 1.0f)
         )
         return
     }
@@ -431,6 +447,127 @@ private fun DrawScope.drawBoardWood(geo: Geo, style: BoardStyle, wood: ImageBitm
         cornerRadius = CornerRadius(geo.frame * 0.35f),
         style = Stroke(width = 1.6f)
     )
+}
+
+/* ---------------- 날씨 (눈·물기) ---------------- */
+
+/**
+ * 대국 중 날씨가 판 나무에 남기는 자국.
+ *
+ * - 눈: 판 가장자리에 **아주 얕게** 눈이 쌓이고, 나무 위에 잔 눈송이가 보입니다.
+ * - 비: 가장자리와 판 위에 맑은 물방울·물기가 은은하게 맺힙니다.
+ *
+ * 격자선과 알을 가리지 않도록 **가장자리 띠** 안쪽으로만 그리고, 모두 옅게 깔립니다.
+ * [wet] 이 1 에서 0 으로 줄면 서서히 녹아/말라 사라집니다.
+ */
+private fun DrawScope.drawBoardWeather(geo: Geo, kind: WeatherKind, wet: Float, seed: Int) {
+    val w = wet.coerceIn(0f, 1f)
+    if (kind == WeatherKind.NONE || w <= 0.01f) return
+    val rnd = Random(seed * 71 + 13)
+    val band = geo.cell * 0.46f
+    val left = geo.face.left
+    val top = geo.face.top
+    val right = geo.face.right
+    val bottom = geo.face.bottom
+    val white = Color.White
+
+    when (kind) {
+        WeatherKind.SNOW -> {
+            val peak = 0.44f * w
+            // 위·아래 가장자리 — 안쪽으로 옅어지는 눈
+            drawRect(
+                brush = Brush.verticalGradient(
+                    listOf(white.copy(alpha = peak), Color(0x00FFFFFF)),
+                    startY = top, endY = top + band * 1.7f
+                ),
+                topLeft = Offset(left, top),
+                size = Size(right - left, band * 1.7f)
+            )
+            drawRect(
+                brush = Brush.verticalGradient(
+                    listOf(Color(0x00FFFFFF), white.copy(alpha = peak * 0.92f)),
+                    startY = bottom - band * 1.7f, endY = bottom
+                ),
+                topLeft = Offset(left, bottom - band * 1.7f),
+                size = Size(right - left, band * 1.7f)
+            )
+            // 왼·오른 가장자리
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    listOf(white.copy(alpha = peak * 0.85f), Color(0x00FFFFFF)),
+                    startX = left, endX = left + band * 1.5f
+                ),
+                topLeft = Offset(left, top),
+                size = Size(band * 1.5f, bottom - top)
+            )
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    listOf(Color(0x00FFFFFF), white.copy(alpha = peak * 0.85f)),
+                    startX = right - band * 1.5f, endX = right
+                ),
+                topLeft = Offset(right - band * 1.5f, top),
+                size = Size(band * 1.5f, bottom - top)
+            )
+            // 가장자리 근처에 붙은 잔 눈송이 — 아주 작고 옅게
+            repeat(46) {
+                val nearTop = rnd.nextBoolean()
+                val y = if (nearTop) top + rnd.nextFloat() * band * 1.4f
+                else bottom - rnd.nextFloat() * band * 1.4f
+                val x = left + rnd.nextFloat() * (right - left)
+                val r = geo.cell * (0.018f + rnd.nextFloat() * 0.030f)
+                drawCircle(white.copy(alpha = (0.30f + rnd.nextFloat() * 0.35f) * w), r, Offset(x, y))
+            }
+            repeat(18) {
+                val nearLeft = rnd.nextBoolean()
+                val x = if (nearLeft) left + rnd.nextFloat() * band
+                else right - rnd.nextFloat() * band
+                val y = top + rnd.nextFloat() * (bottom - top)
+                val r = geo.cell * (0.016f + rnd.nextFloat() * 0.026f)
+                drawCircle(white.copy(alpha = (0.26f + rnd.nextFloat() * 0.30f) * w), r, Offset(x, y))
+            }
+        }
+
+        WeatherKind.RAIN -> {
+            // 은은한 물기 — 가장자리 안쪽으로 살짝 젖은 광택
+            val sheen = 0.16f * w
+            drawRect(
+                brush = Brush.verticalGradient(
+                    listOf(Color(0xFFDCF0F7).copy(alpha = sheen), Color(0x00FFFFFF)),
+                    startY = top, endY = top + band * 2.2f
+                ),
+                topLeft = Offset(left, top),
+                size = Size(right - left, band * 2.2f)
+            )
+            drawRect(
+                brush = Brush.verticalGradient(
+                    listOf(Color(0x00FFFFFF), Color(0xFFDCF0F7).copy(alpha = sheen)),
+                    startY = bottom - band * 2.2f, endY = bottom
+                ),
+                topLeft = Offset(left, bottom - band * 2.2f),
+                size = Size(right - left, band * 2.2f)
+            )
+            // 맑은 물방울 — 가장자리 근처에 은은하게
+            repeat(40) {
+                val nearTop = rnd.nextBoolean()
+                val y = if (nearTop) top + rnd.nextFloat() * band * 1.8f
+                else bottom - rnd.nextFloat() * band * 1.8f
+                val x = left + rnd.nextFloat() * (right - left)
+                val r = geo.cell * (0.020f + rnd.nextFloat() * 0.038f)
+                val a = (0.28f + rnd.nextFloat() * 0.30f) * w
+                drawCircle(Color(0xFFEAF6FB).copy(alpha = a * 0.75f), r, Offset(x, y))
+                drawCircle(Color(0xFFFFFFFF).copy(alpha = a), r * 0.55f, Offset(x - r * 0.22f, y - r * 0.28f))
+            }
+            // 판 위쪽의 아주 옅은 물기 자국
+            repeat(9) {
+                val x = left + rnd.nextFloat() * (right - left)
+                val y = top + rnd.nextFloat() * (bottom - top)
+                val r = geo.cell * (0.10f + rnd.nextFloat() * 0.16f)
+                drawCircle(Color(0xFFCFE9F2).copy(alpha = 0.07f * w), r, Offset(x, y))
+            }
+        }
+
+        WeatherKind.NONE -> Unit
+    }
 }
 
 private fun DrawScope.drawGrid(geo: Geo, style: BoardStyle) {
@@ -756,11 +893,10 @@ private fun DrawScope.drawPiece(
         )
     )
 
-    // 4) 테두리 — 두꺼운 회색 입체 테(옆면이 도드라지게)
-    drawPath(octagon(center, r * 0.985f), style.edge.copy(alpha = 0.95f * a), style = Stroke(width = r * 0.115f))
-    // 테 안쪽의 밝은 사면(빛 받는 윗면 → 회색 테로 이어지는 단면)
-    drawPath(octagon(center, r * 0.905f), Color.White.copy(alpha = 0.30f * a), style = Stroke(width = r * 0.045f))
-    drawPath(octagon(center, r * 0.83f), style.innerRing.copy(alpha = 0.55f * a), style = Stroke(width = r * 0.022f))
+    // 4) 테두리 — 얇고 깔끔한 한 줄(여러 겹의 팔각 선을 걷어냈습니다).
+    drawPath(octagon(center, r * 0.988f), style.edge.copy(alpha = 0.92f * a), style = Stroke(width = r * 0.075f))
+    // 테 안쪽의 부드러운 빛 — 입체감만 남깁니다.
+    drawPath(octagon(center, r * 0.916f), Color.White.copy(alpha = 0.18f * a), style = Stroke(width = r * 0.03f))
 
     // 5) 윗면 하이라이트(왼쪽 위)와 그늘(오른쪽 아래)
     drawArc(
@@ -782,9 +918,9 @@ private fun DrawScope.drawPiece(
         style = Stroke(width = r * 0.045f)
     )
 
-    // 6) 궁은 금빛 테를 한 겹 더
+    // 6) 궁은 얇은 금빛 테를 한 겹만
     if (piece.kind == Kind.GENERAL) {
-        drawPath(octagon(center, r * 0.995f), Ink.gold.copy(alpha = 0.8f * a), style = Stroke(width = r * 0.055f))
+        drawPath(octagon(center, r * 0.988f), Ink.gold.copy(alpha = 0.7f * a), style = Stroke(width = r * 0.028f))
     }
 
     // 7) 한자 — 음각처럼 아래에 그림자, 위에 글자

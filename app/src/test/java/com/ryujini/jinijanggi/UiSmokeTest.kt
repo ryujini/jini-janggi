@@ -130,7 +130,7 @@ class UiSmokeTest {
         rule.onNodeWithText("무료 온디바이스").assertExists()
         rule.onNodeWithText("Google Gemini").assertExists()
         rule.onNodeWithText("업데이트 확인").assertExists()
-        rule.onNodeWithText("지금 버전 v1.0.8 (versionCode 10)").assertExists()
+        rule.onNodeWithText("지금 버전 v1.0.9 (versionCode 11)").assertExists()
     }
 
     @Test

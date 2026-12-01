@@ -3,6 +3,7 @@ package com.ryujini.jinijanggi.ui
 import android.content.Context
 import android.media.MediaPlayer
 import com.ryujini.jinijanggi.R
+import java.time.LocalDate
 
 /**
  * 배경음악.
@@ -11,6 +12,10 @@ import com.ryujini.jinijanggi.R
  *  - 에릭 사티 — 짐노페디 1번
  *  - 클로드 드뷔시 — 달빛
  *  - 요한 제바스티안 바흐 — G선상의 아리아
+ *
+ * v1.0.9 부터는 **크리스마스 이브·크리스마스(12/24~25)** 에 설정의 🎄 스위치가 켜져 있으면
+ * 고른 배경음악 대신 저작권 없는 캐럴(Jingle Bells · We Wish You a Merry Christmas)이 흐릅니다.
+ * 스위치를 끄면 곧바로 원래 배경음악(또는 없음)으로 돌아갑니다.
  *
  * 기본값은 '없음'이고, 설정에서 고르면 그때부터 조용히 반복 재생합니다.
  * 앱이 뒤로 가면(onPause/onStop) 멈추고, 돌아오면(onResume) 이어서 재생합니다.
@@ -30,6 +35,9 @@ object MusicPlayer {
         }
     }
 
+    /** 크리스마스 캐럴(12/24~25 자동 재생). */
+    val CAROL_RAW: Int = R.raw.christmas_carol
+
     private var player: MediaPlayer? = null
     private var context: Context? = null
     private var resumed = true
@@ -37,23 +45,72 @@ object MusicPlayer {
     var current: Track = Track.NONE
         private set
 
+    /** 설정의 🎄 크리스마스 캐럴 스위치(기본 켜짐). */
+    var carolEnabled: Boolean = true
+        private set
+
+    /** 지금 캐럴이 흐르고 있는가. */
+    var playingCarol: Boolean = false
+        private set
+
+    /** 오늘이 크리스마스 이브·크리스마스인가. */
+    var onChristmas: Boolean = false
+        private set
+
     /** 폰이 무음·진동 모드라 소리를 내면 안 되는가. */
     fun muted(): Boolean = SoundFx.muted(context)
 
-    fun init(context: Context, track: Track) {
+    fun init(
+        context: Context,
+        track: Track,
+        carolOn: Boolean = true,
+        today: LocalDate = ChristmasRules.today()
+    ) {
         this.context = context.applicationContext
-        select(track)
+        carolEnabled = carolOn
+        onChristmas = ChristmasRules.isChristmas(today)
+        current = track
+        reload()
     }
 
     fun select(track: Track) {
         current = track
+        reload()
+    }
+
+    /**
+     * 설정에서 크리스마스 캐럴을 껐다 켰을 때 — 지금 곧바로 반영합니다.
+     * 끄면 일반 배경음악(또는 없음)으로, 켜면 캐럴로 바뀝니다.
+     */
+    fun setCarolEnabled(on: Boolean, today: LocalDate = ChristmasRules.today()) {
+        carolEnabled = on
+        onChristmas = ChristmasRules.isChristmas(today)
+        reload()
+    }
+
+    /** 날짜가 바뀌었을 때(앱으로 돌아올 때) 다시 확인합니다. */
+    fun refreshForToday(today: LocalDate = ChristmasRules.today()) {
+        val christmas = ChristmasRules.isChristmas(today)
+        if (christmas == onChristmas) return
+        onChristmas = christmas
+        reload()
+    }
+
+    /** 이 날짜·이 설정에서 실제로 재생할 곡. 0 이면 아무 것도 틀지 않습니다. */
+    fun rawIdFor(today: LocalDate, track: Track, carolOn: Boolean): Int =
+        if (carolOn && ChristmasRules.isChristmas(today)) CAROL_RAW else track.rawId
+
+    private fun reload() {
         stop()
-        if (track == Track.NONE) return
+        playingCarol = false
         val app = context ?: return
+        val id = rawIdFor(ChristmasRules.today(), current, carolEnabled)
+        if (id == 0) return
+        playingCarol = id == CAROL_RAW
         try {
-            player = MediaPlayer.create(app, track.rawId)?.apply {
+            player = MediaPlayer.create(app, id)?.apply {
                 isLooping = true
-                setVolume(0.55f, 0.55f)
+                setVolume(if (playingCarol) 0.60f else 0.55f, if (playingCarol) 0.60f else 0.55f)
                 if (resumed && !muted()) start()
             }
         } catch (e: Exception) {
@@ -74,6 +131,8 @@ object MusicPlayer {
     /** 앱으로 돌아왔을 때. 무음·진동 모드면 조용히 멈춰 있습니다. */
     fun onResume() {
         resumed = true
+        // 앱을 켜 둔 채 날짜가 바뀌었을 수 있으니 다시 확인합니다.
+        refreshForToday()
         try {
             val p = player ?: return
             if (muted()) {
@@ -104,5 +163,6 @@ object MusicPlayer {
         stop()
         context = null
         current = Track.NONE
+        playingCarol = false
     }
 }

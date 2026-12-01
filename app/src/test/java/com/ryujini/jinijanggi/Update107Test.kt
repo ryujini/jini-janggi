@@ -87,8 +87,8 @@ class Update107Test {
     fun fiveWinsOpenOnePhotoThenMoveToNext() {
         var p = RewardRules.INITIAL
         repeat(4) { p = RewardRules.onWin(p) }
-        assertFalse(RewardRules.isBandRevealed(p, 4))
-        assertEquals("4/5", RewardRules.stepLabel(p))
+        assertEquals(4, p.revealed)
+        assertEquals("다섯 구역 중 하나만 남아 있어야 합니다", 1, (0 until RewardRules.STEPS).count { !RewardRules.isRegionRevealed(p, it) })
         p = RewardRules.onWin(p)
         assertEquals(1, p.photoIndex)
         assertEquals(0, p.revealed)
@@ -108,7 +108,7 @@ class Update107Test {
 
     @Test
     fun rewardProgressRoundTrips() {
-        val p = RewardProgress(2, 3)
+        val p = RewardProgress(2, 0b10110)
         val back = RewardRules.decode(RewardRules.encode(p))
         assertEquals(p, back)
         assertEquals(RewardProgress(), RewardRules.decode(null))

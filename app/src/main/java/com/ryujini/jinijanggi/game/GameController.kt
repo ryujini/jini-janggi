@@ -16,6 +16,7 @@ import com.ryujini.jinijanggi.model.ModelStore
 import com.ryujini.jinijanggi.engine.UciEngine
 import com.ryujini.jinijanggi.ui.AppThemeMode
 import com.ryujini.jinijanggi.ui.BoardStyle
+import com.ryujini.jinijanggi.ui.Haptics
 import com.ryujini.jinijanggi.ui.MusicPlayer
 import com.ryujini.jinijanggi.ui.PieceSound
 import com.ryujini.jinijanggi.ui.PieceStyle
@@ -82,6 +83,10 @@ class GameController(context: Context) {
     var bgm by mutableStateOf(MusicPlayer.Track.NONE)
         private set
 
+    /** 크리스마스 이브·크리스마스(12/24~25)에 캐럴을 틀지 — 설정의 🎄 스위치(기본 켜짐). */
+    var christmasCarol by mutableStateOf(true)
+        private set
+
     fun selectSide(side: Side) {
         mySide = side
         save()
@@ -140,6 +145,13 @@ class GameController(context: Context) {
         MusicPlayer.select(track)
     }
 
+    /** 🎄 크리스마스 캐럴 스위치 — 지금 바로 반영합니다(끄면 일반 배경음악으로). */
+    fun setChristmasCarolEnabled(on: Boolean) {
+        christmasCarol = on
+        save()
+        MusicPlayer.setCarolEnabled(on)
+    }
+
     /* ---------- 자동 급수 ---------- */
 
     /** 자동 급수를 쓰는 중인가. */
@@ -160,6 +172,12 @@ class GameController(context: Context) {
 
     /** 시작 급수를 이미 정했는가. */
     val autoConfigured: Boolean get() = autoStartGrade != null
+
+    /**
+     * 자동 급수가 잠겼는가 — 한 번 정한 시작 급수는 바꿀 수 없습니다.
+     * 잠긴 뒤에는 홈의 `AI 급수` 칸을 눌러도 드롭다운이 열리지 않습니다.
+     */
+    val autoLevelLocked: Boolean get() = autoMode && autoStartGrade != null
 
     /** 홈·대국 화면에 늘 보여 줄 한 줄: "자동 8급 · 2/5승 · 1/5패". */
     val autoSummary: String
@@ -203,8 +221,15 @@ class GameController(context: Context) {
 
     /* ---------- 5승 사진 보상 ---------- */
 
-    /** 보상 사진 진행도(사진 3장 · 한 장당 5칸). */
+    /** 보상 사진 진행도(사진 3장 · 한 장당 5구역). */
     var reward by mutableStateOf(RewardRules.INITIAL)
+        private set
+
+    /**
+     * 이겼을 때 **단독으로 크게** 보여 줄 보상 사진의 모습.
+     * 5승째로 사진이 완성되면 다음 사진의 빈 모습이 아니라 방금 완성된 사진(전부 공개)을 보여 줍니다.
+     */
+    var rewardShow by mutableStateOf<RewardProgress?>(null)
         private set
 
     /** 한 판 이겨서 보상 칸이 늘었음을 화면에 알리는 신호. */
@@ -380,11 +405,12 @@ class GameController(context: Context) {
     var anim by mutableStateOf<ActiveAnimation?>(null)
         private set
 
-    /** 화면이 진동을 울릴 수 있게 연결해 주는 자리. */
-    var haptic: (() -> Unit)? = null
+    /** 화면이 진동을 울릴 수 있게 연결해 주는 자리 — 종류별로 손맛을 달리합니다. */
+    var haptics: ((Haptics.Kind) -> Unit)? = null
 
-    /** 차가 잡히는 순간처럼 좀 더 묵직한 진동이 필요할 때 화면이 연결해 주는 자리. */
-    var hapticStrong: (() -> Unit)? = null
+    private fun haptic(kind: Haptics.Kind) {
+        runCatching { haptics?.invoke(kind) }
+    }
 
     /** 지금까지 둔 수(양쪽 모두). 전광판의 `42 / 200수` 가 이 값입니다. */
     var moveCount by mutableStateOf(0)
@@ -561,6 +587,7 @@ class GameController(context: Context) {
             hint = null
             notice = ""
             SoundFx.pick(soundOn, pieceSound)
+            haptic(Haptics.Kind.PICK)
         } else {
             selected = null
             legalTargets = emptyList()
@@ -666,10 +693,16 @@ class GameController(context: Context) {
         val chariotFell = victim?.kind == Kind.CHARIOT
         if (chariotFell) splitSeq += 1
         scope.launch {
-            // 알이 미끄러져 도착한 뒤에 소리가 나도록 맞춥니다.
+            // 알이 미끄러져 도착한 뒤에 소리와 진동이 나도록 맞춥니다.
             delay(ANIM_MS)
             SoundFx.move(sound, hit, soundStyle)
-            if (chariotFell) (hapticStrong ?: haptic)?.invoke() else haptic?.invoke()
+            haptic(
+                when {
+                    chariotFell -> Haptics.Kind.SPLIT
+                    hit -> Haptics.Kind.CAPTURE
+                    else -> Haptics.Kind.MOVE
+                }
+            )
         }
         // 외통수로 끝나는 마지막 수에는 '장군!' 연출을 울리지 않습니다.
         // 대국이 끝났는지 먼저 판단하고, 아직 이어지는 판에서만 장군을 알립니다.
@@ -698,7 +731,7 @@ class GameController(context: Context) {
         repetition.record(board, turn, side)
         resetByoyomi(side)
         SoundFx.pick(soundOn, pieceSound)
-        haptic?.invoke()
+        haptic(Haptics.Kind.MOVE)
         notice = "${side.korean} 한수쉼"
         // 양쪽이 잇달아 쉬면 점수로 승부를 냅니다. 끝난 판에서는 장군 연출을 울리지 않습니다.
         if (passStreak >= 2) {
@@ -772,7 +805,14 @@ class GameController(context: Context) {
         checkSide = if (checking) turn else null
         if (checking && previous == null) {
             checkSeq += 1
-            if (!silent) SoundFx.check(soundOn)
+            if (!silent) {
+                // 알이 다 착지할 즈음(약 0.5초 뒤)에 장군 임팩트가 터집니다.
+                scope.launch {
+                    delay(CHECK_IMPACT_DELAY_MS)
+                    SoundFx.check(soundOn)
+                    haptic(Haptics.Kind.CHECK)
+                }
+            }
         }
     }
 
@@ -793,6 +833,22 @@ class GameController(context: Context) {
             recordedGeneration = -1
             applyResultRewards(st)
         }
+        // 대국 종료 — 마지막 알이 멈춘 뒤에 승·패 소리와 진동이 울립니다.
+        val outcome = st.outcome(mySide)
+        scope.launch {
+            delay(ANIM_MS)
+            when (outcome) {
+                Outcome.WIN -> {
+                    SoundFx.win(soundOn)
+                    haptic(Haptics.Kind.WIN)
+                }
+                Outcome.LOSE -> {
+                    SoundFx.lose(soundOn)
+                    haptic(Haptics.Kind.LOSE)
+                }
+                Outcome.DRAW -> haptic(Haptics.Kind.LOSE)
+            }
+        }
     }
 
     /**
@@ -802,7 +858,10 @@ class GameController(context: Context) {
     private fun applyResultRewards(st: GameStatus) {
         val outcome = st.outcome(mySide)
         if (outcome == Outcome.WIN) {
+            val before = reward
             reward = RewardRules.onWin(reward)
+            // 이긴 직후 단독 연출에 보여 줄 모습(완성 순간은 방금 사진을 전부 공개).
+            rewardShow = RewardRules.showcase(before, reward)
             rewardSeq += 1
             prefs.edit().putString(KEY_REWARD, RewardRules.encode(reward)).apply()
         }
@@ -1265,6 +1324,77 @@ class GameController(context: Context) {
     /** 시험이 지금 판 번호를 확인할 때 씁니다. */
     internal fun gameIdForTest(): Long = gameId
 
+    /* ---------- 전체 초기화 ---------- */
+
+    /**
+     * 설정의 **전체 초기화**.
+     *
+     * 자동 급수 잠금·상태, 대국 기록(기보 이력), 진행 중인 저장 대국, 5승 보상 진행도,
+     * 고른 테마·소리·배경음악·엔진 같은 저장값까지 **모든 기록과 메모를 통째로** 지웁니다.
+     * 지운 뒤에는 앱을 처음 켠 상태와 같아집니다(진행 중인 대국도 끝냅니다).
+     */
+    fun resetAll() {
+        // 돌고 있는 AI·시계·연출을 먼저 멈춥니다.
+        generation++
+        stopClock()
+        inGame = false
+        thinking = false
+        anim = null
+        selected = null
+        legalTargets = emptyList()
+        hint = null
+
+        // 저장된 모든 기록·메모를 지웁니다.
+        prefs.edit().clear().commit()
+
+        // 메모리에 들고 있던 값도 처음 상태로.
+        mySide = Side.CHO
+        myCharim = Charim.MA_SANG_SANG_MA
+        aiCharim = Charim.MA_SANG_SANG_MA
+        level = Level.DEFAULT
+        soundOn = true
+        timeControl = TimeControl.DEFAULT
+        theme = AppThemeMode.DEFAULT
+        boardStyle = BoardStyle.PRESSED_WOOD
+        pieceStyle = PieceStyle.IVORY_3D
+        pieceSound = PieceSound.STONE
+        bgm = MusicPlayer.Track.NONE
+        christmasCarol = true
+        aiEngine = AiEngineKind.DEFAULT
+        geminiKey = ""
+        engineNotice = ""
+        autoMode = false
+        autoStartGrade = null
+        autoState = null
+        autoLevelNotice = ""
+        reward = RewardRules.INITIAL
+        rewardShow = null
+        records = emptyList()
+        recordedGameId = 0L
+        lastGameId = 0L
+        board = Board.initial(myCharim, aiCharim)
+        turn = Side.CHO
+        lastMove = null
+        status = GameStatus.PLAYING
+        notice = ""
+        passStreak = 0
+        checkSide = null
+        checkSeq = 0
+        splitSeq = 0
+        choCaptured = emptyList()
+        hanCaptured = emptyList()
+        moves.clear()
+        moveCount = 0
+        choClock = PlayerClock.fresh(timeControl)
+        hanClock = PlayerClock.fresh(timeControl)
+        repetition.reset(board, turn)
+        hasSaved = false
+
+        // 소리도 처음 상태로 (캐럴 스위치 기본값 켜짐).
+        MusicPlayer.setCarolEnabled(true)
+        MusicPlayer.select(MusicPlayer.Track.NONE)
+    }
+
     /* ---------- 도우미 ---------- */
 
     private fun isLegal(board: Board, side: Side, m: Move): Boolean {
@@ -1355,6 +1485,7 @@ class GameController(context: Context) {
             .putString("pieceSound", pieceSound.name)
             .putString("theme", theme.name)
             .putString("bgm", bgm.name)
+            .putBoolean("christmasCarol", christmasCarol)
             .putString("aiEngine", aiEngine.name)
             .putString("geminiKey", geminiKey)
             .putBoolean("autoMode", autoMode)
@@ -1382,6 +1513,7 @@ class GameController(context: Context) {
         pieceSound = PieceSound.byName(prefs.getString("pieceSound", PieceSound.STONE.name))
         theme = AppThemeMode.byName(prefs.getString("theme", AppThemeMode.DEFAULT.name))
         bgm = MusicPlayer.Track.byName(prefs.getString("bgm", MusicPlayer.Track.NONE.name))
+        christmasCarol = prefs.getBoolean("christmasCarol", true)
         aiEngine = AiEngineKind.byName(prefs.getString("aiEngine", AiEngineKind.DEFAULT.name))
         geminiKey = prefs.getString("geminiKey", "").orEmpty()
         // 자동 급수 — 시작 급수는 한 번 정하면 그대로 잠깁니다.
@@ -1407,6 +1539,9 @@ class GameController(context: Context) {
 
         /** AI 기권을 판단할 때 엔진에 주는 평가 시간(ms). */
         private const val AI_EVAL_MS = 500
+
+        /** 장군이 났을 때 임팩트(화면 흔들림·배너·진동)까지의 시간(ms) — 알이 착지할 즈음. */
+        const val CHECK_IMPACT_DELAY_MS = 500L
 
         /** 알이 출발 칸에서 도착 칸으로 미끄러지는 시간(ms). */
         const val ANIM_MS = 300L

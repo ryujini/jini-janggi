@@ -163,24 +163,19 @@ def draw_piece(side, kind, hanja, font_path):
     top = octagon(cx, cy, r)
     fill_polygon_gradient(canvas, top, BEVEL_TOP, BEVEL_BOTTOM)
 
-    # 4) 안쪽 면 — 거의 흰 상아색
-    face = octagon(cx, cy, r * 0.845)
-    face_layer = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(face_layer).polygon(face, fill=255)
+    # 4) 안쪽 면 — 거의 흰 상아색(베벨과의 경계는 색 변화만으로 깔끔하게)
+    face = octagon(cx, cy, r * 0.862)
     fill_polygon_gradient(canvas, face, FACE_TOP, FACE_BOTTOM)
-
-    # 면과 베벨 사이의 얕은 골
-    stroke_polygon(canvas, octagon(cx, cy, r * 0.845), (150, 156, 162), r * 0.018, alpha=120)
 
     # 윗면 왼쪽 위 하이라이트
     hi = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     hd = ImageDraw.Draw(hi)
-    hd.polygon(octagon(cx - r * 0.02, cy - r * 0.02, r * 0.80), fill=(255, 255, 255, 26))
-    hi = hi.filter(ImageFilter.GaussianBlur(r * 0.05))
+    hd.polygon(octagon(cx - r * 0.02, cy - r * 0.02, r * 0.815), fill=(255, 255, 255, 20))
+    hi = hi.filter(ImageFilter.GaussianBlur(r * 0.06))
     canvas.alpha_composite(hi)
 
-    # 5) 바깥 테두리선
-    stroke_polygon(canvas, top, OUTLINE, r * 0.017, alpha=225)
+    # 5) 바깥 테두리선 — 한 줄만
+    stroke_polygon(canvas, top, OUTLINE, r * 0.014, alpha=200)
 
     # 6) 한자 — 명조 굵은 글씨로 알 안을 꽉 채웁니다
     ink = HAN_INK if side == "han" else CHO_INK
@@ -261,17 +256,14 @@ def draw_wood(seed=20261130):
     noise_rgba = Image.merge("RGBA", (noise, noise, noise, noise.point(lambda v: 16)))
     base = Image.alpha_composite(base, noise_rgba)
 
-    # 가장자리 — 판 테두리 쪽이 살짝 가라앉고, 맨 끝은 어둡게
+    # 가장자리 — 판 테두리 쪽이 살짝 가라앉을 뿐, 테두리선은 앱이 한 줄로 그립니다.
     edge = Image.new("L", (W, H), 0)
     ed = ImageDraw.Draw(edge)
-    m = 26
-    ed.rectangle([0, 0, W, H], fill=90)
+    m = 30
+    ed.rectangle([0, 0, W, H], fill=72)
     ed.rectangle([m, m, W - m, H - m], fill=0)
-    edge = edge.filter(ImageFilter.GaussianBlur(22))
-    base = Image.composite(Image.new("RGBA", (W, H), (74, 52, 22, 255)), base, edge)
-    rim = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(rim).rectangle([0, 0, W - 1, H - 1], outline=(46, 30, 12, 235), width=5)
-    base = Image.alpha_composite(base, rim)
+    edge = edge.filter(ImageFilter.GaussianBlur(26))
+    base = Image.composite(Image.new("RGBA", (W, H), (86, 60, 26, 255)), base, edge)
 
     return base.convert("RGB")
 

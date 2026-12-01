@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -71,8 +72,10 @@ import java.io.File
 fun SettingsDialog(
     game: GameController,
     onClose: () -> Unit,
-    onOpenInfo: () -> Unit
+    onOpenInfo: () -> Unit,
+    onReset: () -> Unit = {}
 ) {
+    var askReset by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onClose,
         containerColor = Ink.card,
@@ -194,6 +197,34 @@ fun SettingsDialog(
                     Spacer(Modifier.height(6.dp))
                 }
 
+                Spacer(Modifier.height(10.dp))
+                Label("크리스마스")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("🎄 크리스마스 캐롤 (12/24~25)", color = Ink.cream, fontSize = 13.sp)
+                        Text(
+                            "크리스마스 이브·크리스마스에는 배경음악 대신 캐럴이 흐릅니다",
+                            color = Ink.muted,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    Switch(
+                        modifier = Modifier.testTag("christmasSwitch"),
+                        checked = game.christmasCarol,
+                        onCheckedChange = { game.setChristmasCarolEnabled(it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Ink.onAccent,
+                            checkedTrackColor = Ink.gold,
+                            uncheckedThumbColor = Ink.muted,
+                            uncheckedTrackColor = Ink.nightSoft
+                        )
+                    )
+                }
+
                 Spacer(Modifier.height(6.dp))
                 AiEngineSection(game)
 
@@ -204,12 +235,64 @@ fun SettingsDialog(
                 TextButton(onClick = onOpenInfo) {
                     Text("규칙 · 정보 · 라이선스", color = Ink.gold, fontSize = 12.sp)
                 }
+
+                Spacer(Modifier.height(10.dp))
+                Label("초기화")
+                Text(
+                    "자동 급수 잠금·대국 이력·진행 중인 대국·보상 진행도까지, 저장된 모든 기록과 메모를 지웁니다.",
+                    color = Ink.muted,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+                Spacer(Modifier.height(4.dp))
+                TextButton(
+                    onClick = { askReset = true },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                ) {
+                    Text("전체 초기화", color = Color(0xFFE38C8A), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         },
         confirmButton = {
             TextButton(onClick = onClose) { Text("닫기", color = Ink.gold) }
         }
     )
+
+    if (askReset) {
+        AlertDialog(
+            onDismissRequest = { askReset = false },
+            containerColor = Ink.card,
+            titleContentColor = Ink.cream,
+            title = {
+                Text(
+                    "전체 초기화할까요?",
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    "자동 급수 잠금과 승패, 대국 이력(기보), 진행 중인 대국, 5승 보상 진행도가 모두 지워집니다.\n" +
+                        "지운 기록은 되돌릴 수 없습니다.",
+                    color = Ink.muted,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    askReset = false
+                    game.resetAll()
+                    onReset()
+                }) {
+                    Text("초기화", color = Color(0xFFE38C8A), fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { askReset = false }) { Text("취소", color = Ink.muted) }
+            }
+        )
+    }
 }
 
 /* ------------------------------------------------------------ AI 엔진 */
