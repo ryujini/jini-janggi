@@ -140,7 +140,7 @@ class GameController(context: Context) {
 
     /* ---------- AI 엔진 ---------- */
 
-    /** 어느 AI 와 둘지 — 무료 온디바이스(기본) · 허브 Gemma 4 · Google Gemini. */
+    /** 어느 AI 와 둘지 — 무료 온디바이스(기본) · 온디바이스 Gemma 4 · Google Gemini. */
     var aiEngine by mutableStateOf(AiEngineKind.DEFAULT)
         private set
 
@@ -847,7 +847,7 @@ class GameController(context: Context) {
             val avoid: (Move) -> Boolean = { repetition.wouldRepeat(snapshot, side, it) }
             val legal = withContext(Dispatchers.Default) { Rules.legalMoves(snapshot, side) }
 
-            // 1) 고른 엔진이 Gemini·허브 Gemma 4 면 먼저 그쪽에 물어봅니다.
+            // 1) 고른 엔진이 Gemini·온디바이스 Gemma 4 면 먼저 그쪽에 물어봅니다.
             if (aiEngine != AiEngineKind.ON_DEVICE_FREE) {
                 move = askCloudOrHub(snapshot, side, legal, gen)
                 if (gen != generation) return@launch

@@ -64,7 +64,7 @@ import java.io.File
  * 그 자리에서 바꿉니다. 고른 값은 모두 저장되어 앱을 껐다 켜도 그대로입니다.
  *
  * v1.0.6 에서 두 가지가 더 붙었습니다.
- *  - AI 엔진: 무료 온디바이스 · 지니 AI 허브의 Gemma 4 · Google Gemini(내 키 입력칸)
+ *  - AI 엔진: 무료 온디바이스 · 온디바이스 Gemma 4(다른 지니 앱과 모델 공유) · Google Gemini(내 키 입력칸)
  *  - 업데이트: GitHub 최신 릴리스 확인 → APK 내려받기 → 설치 화면
  */
 @Composable
@@ -218,7 +218,7 @@ fun SettingsDialog(
 private fun AiEngineSection(game: GameController) {
     Label("AI 엔진")
     Text(
-        "상대를 두는 AI — 폰 안에서 두거나, 지니 AI 허브·Gemini 를 씁니다",
+        "상대를 두는 AI — 폰 안에서 두거나, Google Gemini 를 씁니다",
         color = Ink.muted,
         fontSize = 11.sp
     )

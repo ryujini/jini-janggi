@@ -8,7 +8,7 @@ package com.ryujini.jinijanggi.engine
  *                       같은 서명 키로 서명된 다른 지니 앱들과 content provider 로 나눠 씁니다.
  * - [GEMINI]          : Google Gemini 에 판면과 합법 수를 보내 수를 고릅니다(인터넷 필요).
  *
- * 허브·Gemini 쪽이 응답하지 않으면 언제나 [ON_DEVICE_FREE] 로 안전하게 되돌아갑니다.
+ * Gemma 4·Gemini 쪽이 응답하지 않으면 언제나 [ON_DEVICE_FREE] 로 안전하게 되돌아갑니다.
  */
 enum class AiEngineKind(val label: String, val note: String, val detail: String) {
 
