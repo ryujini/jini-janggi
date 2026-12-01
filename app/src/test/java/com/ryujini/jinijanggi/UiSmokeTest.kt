@@ -3,6 +3,8 @@ package com.ryujini.jinijanggi
 import android.content.Context
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -70,6 +72,31 @@ class UiSmokeTest {
         rule.onNodeWithText("무르기").assertDoesNotExist()
         rule.onNodeWithText("한수쉼").assertExists()
         rule.onNodeWithText("기권").assertExists()
+    }
+
+    @Test
+    fun boardRendersSplitEffectWithoutCrashing() {
+        // 차가 잡힌 순간의 판 쪼개짐 연출(그림 캡처 + 조각 그리기)이 죽지 않는지 확인합니다.
+        val board = com.ryujini.jinijanggi.game.Board.initial(Charim.MA_SANG_SANG_MA, Charim.MA_SANG_SANG_MA)
+        rule.setContent {
+            JiniJanggiTheme {
+                com.ryujini.jinijanggi.ui.JanggiBoardView(
+                    board = board,
+                    selected = null,
+                    targets = emptyList(),
+                    lastMove = null,
+                    hint = null,
+                    checkSide = null,
+                    userSide = Side.CHO,
+                    split = 1f,
+                    splitEvent = 1,
+                    onTap = {},
+                    modifier = androidx.compose.ui.Modifier.size(360.dp, 400.dp)
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("지니장기").assertDoesNotExist()
     }
 
     @Test
