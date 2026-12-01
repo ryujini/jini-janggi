@@ -235,19 +235,40 @@ class V110Test {
     }
 
     @Test
-    fun autoLevelShowsOnlyTheGradeWithoutWinLossNumbers() {
+    fun autoLevelShowsGradeWithScoreAndGauge() {
         val game = controller()
         game.lockAutoStartGrade("8급")
-        assertEquals("자동 8급", game.autoSummary)
+        // v1.0.11: 점수를 괄호로 다시 보여 줍니다 — "자동 8급 (0)".
+        assertEquals("자동 8급 (0)", game.autoSummary)
+        assertEquals(0, game.autoScore)
+        // 승·패 숫자 대신 점수를 씁니다.
         assertFalse(game.autoSummary.contains("승"))
         assertFalse(game.autoSummary.contains("패"))
         assertFalse(game.autoSummary.contains("/"))
         game.close()
 
+        // 점수 표기 — 0 · +2 · -3
+        assertEquals("8급 (0)", AutoLevelState("8급", 0).gradeWithScore)
+        assertEquals("8급 (+2)", AutoLevelState("8급", 2).gradeWithScore)
+        assertEquals("자동 8급 (-3)", AutoLevelState("8급", -3).summaryWithScore)
+
+        // 대국 화면·결과창·홈 모두"자동 급수" 점수와 0 기준 게이지 바를 그립니다.
         val screen = File("src/main/java/com/ryujini/jinijanggi/ui/GameScreen.kt").readText()
         assertTrue(screen.contains("자동 급수 "))
+        assertTrue("대국 화면에 게이지 바가 있어야 합니다", screen.contains("AutoLevelGauge("))
         val home = File("src/main/java/com/ryujini/jinijanggi/ui/StartScreen.kt").readText()
+        assertTrue("홈에도 게이지 바가 있어야 합니다", home.contains("AutoLevelGauge("))
         assertFalse("홈에서 승·패 숫자를 보여 주지 않습니다", home.contains("5승 승급 / 5패"))
+    }
+
+    @Test
+    fun theGaugeFillsBothWaysFromZero() {
+        val source = File("src/main/java/com/ryujini/jinijanggi/ui/AutoLevelGauge.kt").readText()
+        // 0 을 가운데 둔 양방향 — 0 에서 ±5 로 채워집니다.
+        assertTrue(source.contains("AutoLevelRules.MAX_SCORE"))
+        assertTrue(source.contains("fromCenterToLeft"))
+        assertTrue(source.contains("if (value < 0) fill else 0f"))
+        assertTrue(source.contains("if (value > 0) fill else 0f"))
     }
 
     /* ---------------- 6. 묘수풀이 수 표기 ---------------- */

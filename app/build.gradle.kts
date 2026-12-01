@@ -31,8 +31,8 @@ android {
         applicationId = "com.ryujini.jinijanggi"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "1.0.10"
+        versionCode = 13
+        versionName = "1.0.11"
 
         // 폰: arm64-v8a, 에뮬레이터: x86_64. 두 ABI 모두 Fairy-Stockfish 를 함께 넣습니다.
         ndk {
@@ -120,9 +120,6 @@ dependencies {
     // 한 판이 끝나면 보여 주는 전면 광고 (Google AdMob)
     implementation("com.google.android.gms:play-services-ads:23.1.0")
     implementation("androidx.activity:activity-compose:1.9.0")
-
-    // 온디바이스 Gemma 4 추론 (MediaPipe LLM Inference). 설정에서 고른 '온디바이스 Gemma 4' 엔진이 씁니다.
-    implementation("com.google.mediapipe:tasks-genai:0.10.35")
 
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))
     implementation("androidx.compose.ui:ui")

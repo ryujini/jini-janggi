@@ -116,7 +116,23 @@ class UiSmokeTest {
     }
 
     @Test
-    fun settingsOfferAiEngineAndUpdate() {
+    fun hudShowsAutoLevelScoreOutOfFiveWithGauge() {
+        val game = controller()
+        game.lockAutoStartGrade("8급")
+        game.selectTimeControl(TimeControl.byId("unlimited"))
+        game.startGame()
+        rule.setContent {
+            JiniJanggiTheme { GameScreen(game = game, ads = null, onLeave = {}) }
+        }
+        rule.waitForIdle()
+        // v1.0.10 의 -5~+5 점수를 "자동 8급 (0)" 처럼 괄호로 다시 보여 줍니다.
+        rule.onNodeWithText("자동 8급 (0)").assertExists()
+        // 0 을 가운데 둔 양방향 게이지 바.
+        rule.onNodeWithTag("autoLevelGauge").assertExists()
+    }
+
+    @Test
+    fun settingsShowUpdateAndNoAiEngineChoice() {
         val game = controller()
         game.selectTimeControl(TimeControl.byId("unlimited"))
         game.startGame()
@@ -126,10 +142,11 @@ class UiSmokeTest {
         rule.waitForIdle()
         rule.onNodeWithText("설정").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("AI 엔진").assertExists()
-        rule.onNodeWithText("무료 온디바이스").assertExists()
+        // v1.0.11: 상대 AI 는 Fairy-Stockfish 하나뿐이라 엔진 선택·Gemma 모델 항목이 없습니다.
+        rule.onNodeWithText("AI 엔진").assertDoesNotExist()
+        rule.onNodeWithText("온디바이스 Gemma 4").assertDoesNotExist()
         rule.onNodeWithText("업데이트 확인").assertExists()
-        rule.onNodeWithText("지금 버전 v1.0.10 (versionCode 12)").assertExists()
+        rule.onNodeWithText("지금 버전 v1.0.11 (versionCode 13)").assertExists()
     }
 
     @Test

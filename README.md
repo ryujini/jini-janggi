@@ -4,6 +4,14 @@
 AI 는 앱 안에서 직접 도는 [Fairy-Stockfish](https://github.com/fairy-stockfish/Fairy-Stockfish) (GPL v3, `janggi` 변형)입니다.
 
 - APK 내려받기: [Releases](https://github.com/ryujini/jini-janggi/releases)
+- 상대 AI 는 **Fairy-Stockfish 하나**뿐입니다(v1.0.11 부터 엔진을 고르는 설정 항목이 없습니다).
+
+## v1.0.11 에서 바뀐 것 (4가지)
+
+1. **온디바이스 Gemma 엔진 제거** — 설정의 `AI 엔진` 선택 항목과 `온디바이스 Gemma 4` 선택지, 모델 내려받기·기기 파일 불러오기·다른 지니 앱에서 가져오기·삭제 UI, `GemmaRunner`(MediaPipe LLM 추론), 모델 답에서 수를 읽던 `MoveReply` 를 모두 걷어 냈습니다. 대국은 **Fairy-Stockfish 단일 엔진**으로만 둡니다(`엔진이 없으면 간이 AI` 로 폴백하는 예전 동작은 그대로). 예전에 `GEMMA` 를 골라 둔 저장값이 있어도 오류 없이 기본 엔진으로 둡니다 — 앱이 그 값을 읽지 않고, 처음 실행할 때 지웁니다(`V111Test`).
+2. **앱이 가벼워졌습니다** — `com.google.mediapipe:tasks-genai` 의존성과 온디바이스 모델 저장·공유 코드(`ModelStore`·`ModelShare`), 매니페스트의 모델 공유 provider·`JINI_MODEL_SHARE` signature 권한·패키지 가시성(`queries`) 까지 함께 정리했습니다.
+3. **이전 판의 차 쪼개짐이 새 대국에서 터지던 버그 수정** — 차가 잡히면 오르던 신호(`splitSeq`)를 새 대국·이어하기·전체 초기화에서 **자리(`splitPos = -1`)와 함께 `0` 으로** 돌립니다. 대국 화면도 `splitSeq <= 0 || splitPos < 0` 이면 연출을 시작하지 않아, 예전 판의 신호로 대국 시작과 동시에 판이 갈라지지 않습니다(`V111Test`).
+4. **자동 급수 점수 — 숫자 + 양방향 게이지** — v1.0.10 에서 숨겼던 `-5 ~ 0 ~ +5` 점수를 `자동 5급 (+2)` · `자동 5급 (0)` · `자동 7급 (-2)` 처럼 괄호로 다시 보여 주고, 그 옆에 **가운데 `0` 을 기준으로 왼쪽 `-5`(주황·빨강) ~ 오른쪽 `+5`(금색·초록)로 채워지는 짧은 게이지 바**를 함께 그립니다(대국 전광판·결과창·홈의 급수 칸). 오르내리는 규칙(+1/-1, ±5 에서 급수 한 칸)은 v1.0.10 그대로입니다(`AutoLevelGauge`).
 
 ## v1.0.10 에서 바뀐 것 (10가지)
 

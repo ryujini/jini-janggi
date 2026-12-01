@@ -5,12 +5,7 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.ryujini.jinijanggi.engine.AiEngineKind
 import com.ryujini.jinijanggi.engine.FallbackAi
-import com.ryujini.jinijanggi.engine.GemmaRunner
-import com.ryujini.jinijanggi.model.ModelShare
-import com.ryujini.jinijanggi.model.ModelStatus
-import com.ryujini.jinijanggi.model.ModelStore
 import com.ryujini.jinijanggi.engine.UciEngine
 import com.ryujini.jinijanggi.ui.AppThemeMode
 import com.ryujini.jinijanggi.ui.BoardStyle
@@ -178,19 +173,22 @@ class GameController(context: Context) {
     val autoLevelLocked: Boolean get() = autoMode && autoStartGrade != null
 
     /**
-     * 홈·대국 화면에 늘 보여 줄 한 줄: **"자동 5급"**.
-     * (v1.0.10 부터는 `2/5승 · 1/5패` 같은 숫자를 화면에 쓰지 않고 급수만 보여 줍니다.)
+     * 홈·대국 화면에 늘 보여 줄 한 줄: **"자동 5급 (+2)"**.
+     * (v1.0.10 에서 숨겼던 점수를 v1.0.11 부터 괄호로 다시 보여 주고, 그 옆에 0 기준 게이지 바를 그립니다.)
      */
     val autoSummary: String
         get() {
             val start = autoStartGrade
             val st = autoState
             return when {
-                start == null -> "자동 · 시작 급수 미설정"
-                st == null -> "자동 $start"
-                else -> "자동 ${st.grade}"
+                st != null -> st.summaryWithScore
+                start != null -> "자동 $start (0)"
+                else -> "자동 · 시작 급수 미설정"
             }
         }
+
+    /** 자동 급수의 지금 점수(-5~+5). 아직 자동 급수가 아니면 null. */
+    val autoScore: Int? get() = autoState?.score
 
     /**
      * '자동'을 골랐을 때 부릅니다.
@@ -249,58 +247,6 @@ class GameController(context: Context) {
      */
     var splitPos by mutableStateOf(-1)
         private set
-
-    /* ---------- AI 엔진 ---------- */
-
-    /** 어느 AI 와 둘지 — 무료 온디바이스(기본) · 온디바이스 Gemma 4. */
-    var aiEngine by mutableStateOf(AiEngineKind.DEFAULT)
-        private set
-
-    /** 온디바이스 Gemma 4 모델 상태(마지막으로 확인한 값). */
-    var gemmaStatus by mutableStateOf(ModelStatus.NONE)
-        private set
-
-    /** 같은 서명 키의 다른 지니 앱이 나눠 주는 모델을 찾았을 때 그 주소. */
-    var sharedFrom by mutableStateOf("")
-        private set
-
-    /** 엔진을 고른 뒤 화면에 띄울 안내(폴백 이유 등). */
-    var engineNotice by mutableStateOf("")
-        private set
-
-    fun selectAiEngine(kind: AiEngineKind) {
-        aiEngine = kind
-        engineNotice = ""
-        save()
-        if (kind == AiEngineKind.ON_DEVICE_GEMMA) refreshGemmaStatus()
-    }
-
-    /** 이 앱에 모델이 있는지, 없으면 다른 지니 앱이 나눠 줄 모델이 있는지 다시 확인합니다. */
-    fun refreshGemmaStatus() {
-        scope.launch {
-            val found = withContext(Dispatchers.IO) {
-                val mine = ModelStore(app).status()
-                if (mine.ready) {
-                    Triple(mine, "", null)
-                } else {
-                    val shared = ModelShare.findShared(app, selfAuthority = "com.ryujini.jinijanggi.modelshare")
-                    Triple(mine, shared?.first.orEmpty(), shared?.second)
-                }
-            }
-            gemmaStatus = found.first
-            sharedFrom = found.second
-            sharedStatus = found.third
-        }
-    }
-
-    /** 다른 앱이 나눠 줄 모델 상태(없으면 null). */
-    var sharedStatus by mutableStateOf<ModelStatus?>(null)
-        private set
-
-    /** 모델을 받은 뒤 화면이 다시 그리도록 상태만 새로고침합니다. */
-    fun onModelInstalled() {
-        refreshGemmaStatus()
-    }
 
     /* ---------- 대국 상태 ---------- */
 
@@ -463,6 +409,9 @@ class GameController(context: Context) {
         choCaptured = emptyList()
         hanCaptured = emptyList()
         anim = null
+        // 이전 판의 차 쪼개짐 신호가 남아 있으면 대국을 시작하자마자 연출이 터집니다.
+        // 새 판에서는 신호(seq)와 자리(pos)를 반드시 함께 처음으로 돌립니다.
+        splitSeq = 0
         splitPos = -1
         moveCount = 0
         choClock = PlayerClock.fresh(timeControl)
@@ -523,6 +472,8 @@ class GameController(context: Context) {
         checkSide = null
         checkSeq = 0
         anim = null
+        // 이전 판의 쪼개짐 신호가 남아 대국을 이어가자마자 연출이 터지지 않게 함께 처음으로 돌립니다.
+        splitSeq = 0
         splitPos = -1
         inGame = true
         choClock = g.choClock ?: PlayerClock.fresh(timeControl)
@@ -1031,43 +982,33 @@ class GameController(context: Context) {
             val avoid: (Move) -> Boolean = { repetition.wouldRepeat(snapshot, side, it) }
             val legal = withContext(Dispatchers.Default) { Rules.legalMoves(snapshot, side) }
 
-            // 1) 고른 엔진이 온디바이스 Gemma 4 면 먼저 그쪽에 물어봅니다.
-            if (aiEngine != AiEngineKind.ON_DEVICE_FREE) {
-                move = askCloudOrHub(snapshot, side, legal, gen)
-                if (gen != generation) return@launch
-            }
-
-            // 2) 온디바이스 엔진(무료) — 폴백도 여기로 옵니다.
-            var candidateCount = if (move != null) 1 else 0
-            if (move == null) {
-                val e = getEngine()
-                if (e != null) {
-                    val fen = Fen.of(snapshot, side)
-                    val lines = withContext(Dispatchers.IO) {
-                        engineLock.withLock {
-                            e.search(
-                                fen = fen,
-                                skill = level.skill,
-                                multiPv = level.multiPv,
-                                nodes = level.nodes,
-                                movetimeMs = level.movetimeMs
-                            )
-                        }
+            // 앱에 들어 있는 Fairy-Stockfish 에 먼저 묻고, 엔진이 답하지 못하면 간이 AI 로 둡니다.
+            var candidateCount = 0
+            val e = getEngine()
+            if (e != null) {
+                val fen = Fen.of(snapshot, side)
+                val lines = withContext(Dispatchers.IO) {
+                    engineLock.withLock {
+                        e.search(
+                            fen = fen,
+                            skill = level.skill,
+                            multiPv = level.multiPv,
+                            nodes = level.nodes,
+                            movetimeMs = level.movetimeMs
+                        )
                     }
-                    val candidates = lines.mapNotNull { parseEngineMove(it.move) }
-                        .filter { it.isPass || isLegal(snapshot, side, it) }
-                        .distinctBy { it.uci() }
-                    val usable = candidates.filterNot { avoid(it) }
-                    move = level.pick(if (usable.isNotEmpty()) usable else candidates)
                 }
-                if (gen != generation) return@launch
-                var chosen = move
-                if (chosen == null) {
-                    candidateCount = legal.size
-                    chosen = withContext(Dispatchers.Default) {
-                        FallbackAi.choose(snapshot, side, level, avoid = avoid)
-                    }
-                    move = chosen
+                val candidates = lines.mapNotNull { parseEngineMove(it.move) }
+                    .filter { it.isPass || isLegal(snapshot, side, it) }
+                    .distinctBy { it.uci() }
+                val usable = candidates.filterNot { avoid(it) }
+                move = level.pick(if (usable.isNotEmpty()) usable else candidates)
+            }
+            if (gen != generation) return@launch
+            if (move == null) {
+                candidateCount = legal.size
+                move = withContext(Dispatchers.Default) {
+                    FallbackAi.choose(snapshot, side, level, avoid = avoid)
                 }
             }
             if (gen != generation) return@launch
@@ -1126,58 +1067,6 @@ class GameController(context: Context) {
         if (!AiResign.shouldResign(ply, aiHopelessStreak)) return false
         aiHopelessStreak = 0
         return true
-    }
-
-    /**
-     * 고른 엔진(온디바이스 Gemma 4)에 수를 물어봅니다.
-     * 모델이 없거나, 모델을 열지 못하거나, 응답이 잘못되면
-     * null 을 돌려주고 [engineNotice] 에 이유를 남깁니다. 그러면 부르는 쪽이 무료 엔진으로 둡니다.
-     */
-    private suspend fun askCloudOrHub(snapshot: Board, side: Side, legal: List<Move>, gen: Int): Move? {
-        return when (aiEngine) {
-            AiEngineKind.ON_DEVICE_GEMMA -> {
-                val store = ModelStore(app)
-                val mine = withContext(Dispatchers.IO) { store.status() }
-                gemmaStatus = mine
-                val model = if (mine.ready) {
-                    store.file
-                } else {
-                    // 다른 지니 앱이 이미 받아 둔 모델이 있으면 그걸 그대로 받아 옵니다.
-                    val shared = withContext(Dispatchers.IO) {
-                        ModelShare.findShared(app, selfAuthority = "com.ryujini.jinijanggi.modelshare")
-                    }
-                    if (shared == null) {
-                        engineNotice = "Gemma 4 모델이 없어 무료 엔진으로 둡니다 · 설정에서 한 번만 받아 두세요"
-                        return null
-                    }
-                    sharedFrom = shared.first
-                    sharedStatus = shared.second
-                    val copied = runCatching {
-                        withContext(Dispatchers.IO) { ModelShare.import(app, shared.first, store) }
-                    }.getOrNull()
-                    if (copied == null) {
-                        engineNotice = "다른 앱의 Gemma 4 모델을 받지 못해 무료 엔진으로 둡니다"
-                        return null
-                    }
-                    gemmaStatus = store.status()
-                    copied
-                }
-                if (gen != generation) return null
-                val found = withContext(Dispatchers.IO) {
-                    GemmaRunner.chooseMove(app, model, Fen.of(snapshot, side), side, legal)
-                }
-                if (found != null && (found.isPass || isLegal(snapshot, side, found))) {
-                    engineNotice = ""
-                    found
-                } else {
-                    engineNotice = "Gemma 4 가 수를 고르지 못해 무료 엔진으로 둡니다" +
-                        GemmaRunner.error().let { if (it.isNotEmpty()) " ($it)" else "" }
-                    null
-                }
-            }
-
-            AiEngineKind.ON_DEVICE_FREE -> null
-        }
     }
 
     /**
@@ -1267,6 +1156,8 @@ class GameController(context: Context) {
         choCaptured = emptyList()
         hanCaptured = emptyList()
         anim = null
+        // 시험용 판도 새 판이므로 쪼개짐 신호를 처음으로 돌립니다.
+        splitSeq = 0
         splitPos = -1
         moveCount = 0
         repetition.reset(position, toMove)
@@ -1300,7 +1191,7 @@ class GameController(context: Context) {
      * 설정의 **전체 초기화**.
      *
      * 자동 급수 잠금·상태, 대국 기록(기보 이력), 진행 중인 저장 대국, 5승 보상 진행도,
-     * 고른 테마·소리·배경음악·엔진 같은 저장값까지 **모든 기록과 메모를 통째로** 지웁니다.
+     * 고른 테마·소리·배경음악 같은 저장값까지 **모든 기록과 메모를 통째로** 지웁니다.
      * 지운 뒤에는 앱을 처음 켠 상태와 같아집니다(진행 중인 대국도 끝냅니다).
      */
     fun resetAll() {
@@ -1330,8 +1221,6 @@ class GameController(context: Context) {
         pieceSound = PieceSound.STONE
         bgm = MusicPlayer.Track.NONE
         christmasCarol = true
-        aiEngine = AiEngineKind.DEFAULT
-        engineNotice = ""
         autoMode = false
         autoStartGrade = null
         autoState = null
@@ -1396,7 +1285,6 @@ class GameController(context: Context) {
 
     fun close() {
         generation++
-        GemmaRunner.release()
         engine?.close()
         engine = null
         inGame = false
@@ -1456,7 +1344,6 @@ class GameController(context: Context) {
             .putString("theme", theme.name)
             .putString("bgm", bgm.name)
             .putBoolean("christmasCarol", christmasCarol)
-            .putString("aiEngine", aiEngine.name)
             .putBoolean("autoMode", autoMode)
             .putString("autoStartGrade", autoStartGrade)
             .putString("autoState", autoState?.let { AutoLevelRules.encode(it) })
@@ -1483,7 +1370,9 @@ class GameController(context: Context) {
         theme = AppThemeMode.byName(prefs.getString("theme", AppThemeMode.DEFAULT.name))
         bgm = MusicPlayer.Track.byName(prefs.getString("bgm", MusicPlayer.Track.NONE.name))
         christmasCarol = prefs.getBoolean("christmasCarol", true)
-        aiEngine = AiEngineKind.byName(prefs.getString("aiEngine", AiEngineKind.DEFAULT.name))
+        // 상대 AI 는 Fairy-Stockfish 하나뿐입니다. 예전 버전이 저장해 둔 "aiEngine"(Gemma·Gemini) 값은
+        // 더 이상 읽지 않으므로, 그 값을 가진 사용자도 그대로 기본 엔진으로 둡니다. 남은 값은 지웁니다.
+        if (prefs.contains("aiEngine")) prefs.edit().remove("aiEngine").apply()
         // 자동 급수 — 시작 급수는 한 번 정하면 그대로 잠깁니다.
         autoStartGrade = prefs.getString("autoStartGrade", null)
         autoState = AutoLevelRules.decode(prefs.getString("autoState", null))

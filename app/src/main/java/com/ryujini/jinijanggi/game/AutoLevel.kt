@@ -6,7 +6,8 @@ package com.ryujini.jinijanggi.game
  * - 이기면 `+1`, 지면 `-1`, 비기면 그대로(0).
  * - `+5` 에 닿으면 한 급수 승급하고 점수는 `0` 으로 돌아갑니다.
  * - `-5` 에 닿으면 한 급수 강등하고 점수는 `0` 으로 돌아갑니다.
- * - 화면에는 승·패 숫자를 쓰지 않고 **"자동 5급"** 처럼 급수만 보여 줍니다.
+ * - 화면에는 승·패 숫자 대신 **점수**를 함께 씁니다 — `자동 5급 (+2)`.
+ *   (`v1.0.10` 까지는 급수만 보였지만, v1.0.11 부터 `0` 을 가운데 둔 -5~+5 게이지 바와 함께 보여 줍니다.)
  * - 시작 급수는 최초 1회만 정할 수 있고 그 뒤로 잠깁니다([AutoLevelState] 를 만들 때 한 번).
  *
  * 이 파일은 안드로이드에 기대지 않는 순수 Kotlin 이라 단위 테스트로 검증합니다.
@@ -16,8 +17,17 @@ data class AutoLevelState(
     /** -5 ~ +5. 0 에서 시작합니다. */
     val score: Int = 0
 ) {
+    /** 점수 표기 — `0` · `+2` · `-3`. */
+    val scoreLabel: String get() = if (score > 0) "+$score" else "$score"
+
+    /** `5급 (+2)` 처럼 급수와 점수를 함께. */
+    val gradeWithScore: String get() = "$grade ($scoreLabel)"
+
     /** 화면에 그대로 쓰는 한 줄 — 숫자 없이 급수만. */
     val summary: String get() = grade
+
+    /** 대국 화면·홈에 붙는 이름 — `자동 5급 (+2)`. */
+    val summaryWithScore: String get() = "자동 $gradeWithScore"
 
     /** 대국 화면·홈에 붙는 이름. */
     val label: String get() = "자동 $grade"

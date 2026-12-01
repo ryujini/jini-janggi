@@ -153,13 +153,22 @@ fun StartScreen(
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text(
-                        if (game.autoConfigured) game.autoSummary else levelCaption(game.level),
-                        color = if (game.autoConfigured) Ink.gold else Ink.muted,
-                        fontSize = 9.5.sp,
-                        lineHeight = 12.sp,
-                        maxLines = 1
-                    )
+                    // 현재 급수와 점수 — 자동 급수면 `자동 8급 (+2)` 와 0 기준 게이지 바를 함께 보여 줍니다.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (game.autoConfigured) game.autoSummary else levelCaption(game.level),
+                            color = if (game.autoConfigured) Ink.gold else Ink.muted,
+                            fontSize = 9.5.sp,
+                            lineHeight = 12.sp,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        val autoScore = game.autoScore
+                        if (game.autoConfigured && autoScore != null) {
+                            Spacer(Modifier.width(6.dp))
+                            AutoLevelGauge(score = autoScore, barWidth = 54.dp, barHeight = 5.dp)
+                        }
+                    }
                     Text(
                         if (game.autoConfigured) "자동 급수 — 이기면 한 칸 오르고, 지면 한 칸 내립니다" else game.level.blurb,
                         color = Ink.gold.copy(alpha = 0.85f),

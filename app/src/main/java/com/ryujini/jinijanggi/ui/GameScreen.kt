@@ -185,10 +185,11 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
         shake.animateTo(0f, tween(90))
     }
 
-    // 차가 잡히면 판이 여러 조각으로 갈라졌다가(약 0.8초) 반드시 원래대로 돌아옵니다.
+    // 차가 잡혀 쪼개짐 신호가 올라온 뒤 판이 여러 조각으로 갈라졌다가(약 0.8초) 반드시 원래대로 돌아옵니다.
+    // 새 대국·재대국에서 신호는 0 으로, 자리는 -1 로 함께 돌아가므로 오래된 신호로 연출이 터지지 않습니다.
     val split = remember { Animatable(0f) }
     LaunchedEffect(game.splitSeq) {
-        if (game.splitSeq <= 0) return@LaunchedEffect
+        if (game.splitSeq <= 0 || game.splitPos < 0) return@LaunchedEffect
         SplitAnimation.run(split)
     }
 
@@ -347,11 +348,17 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                     if (game.autoMode) {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "자동 급수 " + (game.autoState?.summary ?: ""),
+                            "자동 급수 " + (game.autoState?.gradeWithScore ?: ""),
                             color = Ink.gold,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
+                        // 이번 판을 반영한 점수를 0 기준 양방향 게이지로도 보여 줍니다.
+                        val autoScore = game.autoScore
+                        if (autoScore != null) {
+                            Spacer(Modifier.height(4.dp))
+                            AutoLevelGauge(score = autoScore, barWidth = 108.dp, barHeight = 6.dp)
+                        }
                         if (game.autoLevelNotice.isNotEmpty()) {
                             Text(game.autoLevelNotice, color = Ink.gold, fontSize = 12.sp)
                         }
@@ -734,11 +741,17 @@ private fun ScoreBar(game: GameController) {
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                if (game.autoMode) "자동 " + (game.autoState?.summary ?: "급수") else "AI ${game.level.label}",
+                if (game.autoMode) game.autoSummary else "AI ${game.level.label}",
                 color = if (game.autoMode) Ink.gold.copy(alpha = 0.92f) else Ink.muted.copy(alpha = 0.9f),
                 fontSize = 9.sp,
                 maxLines = 1
             )
+            // 자동 급수 점수 — 0 을 가운데 둔 짧은 양방향 게이지(+는 오른쪽, -는 왼쪽).
+            val autoScore = game.autoScore
+            if (game.autoMode && autoScore != null) {
+                Spacer(Modifier.height(2.dp))
+                AutoLevelGauge(score = autoScore, barWidth = 74.dp, barHeight = 4.dp)
+            }
             if (game.passStreak > 0) {
                 Text(
                     "한수쉼 ${game.passStreak}회",
