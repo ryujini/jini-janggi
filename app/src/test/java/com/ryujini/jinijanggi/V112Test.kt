@@ -19,7 +19,7 @@ import kotlin.random.Random
 /**
  * v1.0.12 — **고급 사활(묘수풀이)** 과 **완성한 보상 사진 다시 보기(사진첩)** 를 지킵니다.
  *
- *  1. 버전이 1.0.13(versionCode 15)입니다.
+ *  1. 버전이 1.0.14(versionCode 16)입니다.
  *  2. `고급` 단계는 총 7수(내 수 4번)이고, 문제가 12개 이상입니다.
  *     - 모든 고급 문제는 정확히 7수에 외통수, 5수로 줄이면 외통수가 사라집니다(깊이가 정확).
  *     - 힌트를 따라 두고 수비가 **가장 오래 버티는** 응수를 둬도 내 수 4번을 다 써서 외통수가 됩니다.
@@ -35,8 +35,8 @@ class V112Test {
 
     @Test
     fun versionIs112() {
-        assertEquals("versionCode", 15, BuildConfig.VERSION_CODE)
-        assertEquals("1.0.13", BuildConfig.VERSION_NAME)
+        assertEquals("versionCode", 16, BuildConfig.VERSION_CODE)
+        assertEquals("1.0.14", BuildConfig.VERSION_NAME)
     }
 
     /* ---------------- 2. 고급 사활 ---------------- */

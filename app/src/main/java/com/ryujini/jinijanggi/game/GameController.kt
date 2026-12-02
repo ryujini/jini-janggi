@@ -80,6 +80,13 @@ class GameController(context: Context) {
     var christmasCarol by mutableStateOf(true)
         private set
 
+    /**
+     * 배경 효과(날씨) — 자동(랜덤)·없음·눈·비·벚꽃·나뭇잎.
+     * 자동이면 예전처럼 가끔 찾아오고, 나머지를 고르면 대국 내내 그 효과가 이어집니다.
+     */
+    var weatherChoice by mutableStateOf(WeatherChoice.AUTO)
+        private set
+
     fun selectSide(side: Side) {
         mySide = side
         save()
@@ -143,6 +150,12 @@ class GameController(context: Context) {
         christmasCarol = on
         save()
         MusicPlayer.setCarolEnabled(on)
+    }
+
+    /** 배경 효과 선택 — 고른 효과는 대국 화면에 바로 나옵니다. */
+    fun selectWeatherChoice(choice: WeatherChoice) {
+        weatherChoice = choice
+        save()
     }
 
     /* ---------- 자동 급수 ---------- */
@@ -1224,6 +1237,7 @@ class GameController(context: Context) {
         pieceSound = PieceSound.STONE
         bgm = MusicPlayer.Track.NONE
         christmasCarol = true
+        weatherChoice = WeatherChoice.AUTO
         autoMode = false
         autoStartGrade = null
         autoState = null
@@ -1347,6 +1361,7 @@ class GameController(context: Context) {
             .putString("theme", theme.name)
             .putString("bgm", bgm.name)
             .putBoolean("christmasCarol", christmasCarol)
+            .putString("weatherChoice", weatherChoice.name)
             .putBoolean("autoMode", autoMode)
             .putString("autoStartGrade", autoStartGrade)
             .putString("autoState", autoState?.let { AutoLevelRules.encode(it) })
@@ -1373,6 +1388,7 @@ class GameController(context: Context) {
         theme = AppThemeMode.byName(prefs.getString("theme", AppThemeMode.DEFAULT.name))
         bgm = MusicPlayer.Track.byName(prefs.getString("bgm", MusicPlayer.Track.NONE.name))
         christmasCarol = prefs.getBoolean("christmasCarol", true)
+        weatherChoice = WeatherChoice.byName(prefs.getString("weatherChoice", WeatherChoice.AUTO.name))
         // 상대 AI 는 Fairy-Stockfish 하나뿐입니다. 예전 버전이 저장해 둔 "aiEngine"(Gemma·Gemini) 값은
         // 더 이상 읽지 않으므로, 그 값을 가진 사용자도 그대로 기본 엔진으로 둡니다. 남은 값은 지웁니다.
         if (prefs.contains("aiEngine")) prefs.edit().remove("aiEngine").apply()

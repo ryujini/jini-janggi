@@ -5,7 +5,11 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,12 +28,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -51,6 +60,9 @@ import com.ryujini.jinijanggi.BuildConfig
 import com.ryujini.jinijanggi.game.GameController
 import com.ryujini.jinijanggi.game.Kind
 import com.ryujini.jinijanggi.game.Side
+import com.ryujini.jinijanggi.game.WeatherChoice
+import com.ryujini.jinijanggi.game.WeatherKind
+import com.ryujini.jinijanggi.game.WeatherRules
 import androidx.core.content.ContextCompat
 import com.ryujini.jinijanggi.update.ReleaseInfo
 import com.ryujini.jinijanggi.update.UpdateChecker
@@ -58,6 +70,8 @@ import com.ryujini.jinijanggi.update.UpdateDownloadService
 import com.ryujini.jinijanggi.update.UpdateDownloadState
 import com.ryujini.jinijanggi.update.UpdateDownloadStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -104,27 +118,73 @@ fun SettingsDialog(
 
                 Spacer(Modifier.height(14.dp))
                 Label("장기판 테마")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BoardStyle.entries.forEach { style ->
-                        BoardThemeCard(
-                            style = style,
-                            selected = game.boardStyle == style,
-                            modifier = Modifier.weight(1f)
-                        ) { game.selectBoardStyle(style) }
+                // 테마가 다섯 가지가 되어, 한 줄에 세 개씩 나눠 놓습니다(글자가 잘리지 않게).
+                BoardStyle.entries.toList().chunked(3).forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        row.forEach { style ->
+                            BoardThemeCard(
+                                style = style,
+                                selected = game.boardStyle == style,
+                                modifier = Modifier.weight(1f)
+                            ) { game.selectBoardStyle(style) }
+                        }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
+                    Spacer(Modifier.height(6.dp))
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(8.dp))
                 Label("장기알 테마")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PieceStyle.entries.forEach { style ->
-                        PieceThemeCard(
-                            style = style,
-                            selected = game.pieceStyle == style,
-                            modifier = Modifier.weight(1f)
-                        ) { game.selectPieceStyle(style) }
+                PieceStyle.entries.toList().chunked(3).forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        row.forEach { style ->
+                            PieceThemeCard(
+                                style = style,
+                                selected = game.pieceStyle == style,
+                                modifier = Modifier.weight(1f)
+                            ) { game.selectPieceStyle(style) }
+                        }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
+                    Spacer(Modifier.height(6.dp))
                 }
+
+                Spacer(Modifier.height(8.dp))
+                Label("배경 효과")
+                Text(
+                    "대국 화면에 내리는 눈·비·벚꽃·낙엽",
+                    color = Ink.muted,
+                    fontSize = 11.sp
+                )
+                Spacer(Modifier.height(6.dp))
+                WeatherChoiceCombo(
+                    selected = game.weatherChoice,
+                    onSelect = { game.selectWeatherChoice(it) }
+                )
+                Spacer(Modifier.height(6.dp))
+                WeatherEffectPreview(
+                    choice = game.weatherChoice,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp)
+                        .testTag("weatherEffectPreview")
+                )
+                Text(
+                    if (game.weatherChoice == WeatherChoice.AUTO) {
+                        "자동은 가끔(1~2분) 한 가지가 찾아옵니다 · 하나를 고르면 대국 내내 그 효과가 이어집니다"
+                    } else {
+                        "고른 효과가 대국 화면에 바로 나옵니다 · 위 미리보기와 같습니다"
+                    },
+                    color = Ink.muted,
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp
+                )
 
                 Spacer(Modifier.height(14.dp))
                 Label("착수음")
@@ -550,6 +610,129 @@ private fun Label(text: String) {
         fontWeight = FontWeight.SemiBold
     )
     Spacer(Modifier.height(6.dp))
+}
+
+/**
+ * 배경 효과 고르기 — 지금 고른 효과가 한 줄로 보이고, 누르면 여섯 가지가 펼쳐집니다.
+ * (읽기 전용 입력칸 대신 누르는 줄로 만들어, 글자 커서가 깜빡이며 화면을 붙잡지 않게 했습니다.)
+ */
+@Composable
+internal fun WeatherChoiceCombo(
+    selected: WeatherChoice,
+    onSelect: (WeatherChoice) -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Box {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(Ink.chipFill)
+                .border(1.dp, if (open) Ink.gold else Ink.chipBorder, shape)
+                .clickable { open = !open }
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .testTag("weatherChoiceCombo"),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(selected.label, color = Ink.cream, fontSize = 13.sp)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                selected.note,
+                color = Ink.muted,
+                fontSize = 10.sp,
+                modifier = Modifier.weight(1f)
+            )
+            Text("▾", color = if (open) Ink.gold else Ink.muted, fontSize = 13.sp)
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            modifier = Modifier.background(Ink.card)
+        ) {
+            WeatherChoice.entries.forEach { choice ->
+                DropdownMenuItem(
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                choice.label,
+                                color = if (choice == selected) Ink.gold else Ink.cream,
+                                fontSize = 13.sp
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(choice.note, color = Ink.muted, fontSize = 10.sp)
+                        }
+                    },
+                    onClick = {
+                        onSelect(choice)
+                        open = false
+                    },
+                    modifier = Modifier.testTag("weatherChoice_${choice.name}")
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 고른 배경 효과를 그 자리에서 바로 볼 수 있는 작은 미리보기.
+ * 자동(랜덤)이면 네 가지가 6초씩 번갈아 보입니다.
+ */
+@Composable
+internal fun WeatherEffectPreview(choice: WeatherChoice, modifier: Modifier = Modifier) {
+    // 한 번 고르면 12초쯤 흐르는 모습을 보여 주고, 그 뒤에는 그 자리에 머뭅니다.
+    // (설정 창 안에서 끝없이 도는 애니메이션을 두면 화면이 잠잠해지지 않아, 한 번만 흐릅니다.)
+    val phase = remember { Animatable(0f) }
+    var cycle by remember { mutableStateOf(0) }
+    LaunchedEffect(choice) {
+        phase.snapTo(0f)
+        phase.animateTo(1.2f, tween(14_000, easing = LinearEasing))
+    }
+    LaunchedEffect(choice) {
+        cycle = 0
+        if (choice == WeatherChoice.AUTO) {
+            while (isActive) {
+                delay(6_000)
+                cycle++
+            }
+        }
+    }
+    val kind = choice.kind ?: WeatherRules.AUTO_KINDS[cycle % WeatherRules.AUTO_KINDS.size]
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFFE2B95F), Color(0xFFCF9F44))))
+            .border(1.dp, Ink.chipBorder, RoundedCornerShape(10.dp))
+    ) {
+        // 미니 장기판 느낌의 격자
+        Canvas(Modifier.fillMaxSize()) {
+            for (i in 0..6) {
+                val x = size.width * i / 6f
+                drawLine(Color(0x552B1E10), Offset(x, 0f), Offset(x, size.height), 1.2f)
+            }
+            for (j in 0..2) {
+                val y = size.height * j / 2f
+                drawLine(Color(0x552B1E10), Offset(0f, y), Offset(size.width, y), 1.2f)
+            }
+        }
+        if (kind == WeatherKind.NONE) {
+            Text(
+                "효과 없음",
+                color = Ink.cream.copy(alpha = 0.85f),
+                fontSize = 11.sp,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        } else {
+            WeatherOverlay(
+                kind = kind,
+                phase = phase.value,
+                alpha = 1f,
+                seed = 20261214,
+                sizeScale = 2.2f,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
 }
 
 /** 카드 하나의 공통 겉모양(고르면 금빛 테). */

@@ -325,8 +325,12 @@ class V109Test {
             val gap = WeatherRules.gapMs(rnd)
             assertTrue("쉼은 45~95초", gap in WeatherRules.MIN_GAP_MS..WeatherRules.MAX_GAP_MS)
         }
-        val kinds = (1..60).map { WeatherRules.pick(Random(it)) }.toSet()
-        assertEquals(setOf(WeatherKind.SNOW, WeatherKind.RAIN), kinds)
+        // v1.0.14 — 자동은 눈·비·벚꽃·낙엽 네 가지 중 하나입니다.
+        val kinds = (1..200).map { WeatherRules.pick(Random(it)) }.toSet()
+        assertEquals(
+            setOf(WeatherKind.SNOW, WeatherKind.RAIN, WeatherKind.CHERRY, WeatherKind.LEAF),
+            kinds
+        )
     }
 
     @Test

@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -86,7 +87,7 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
     var skipShowcase by remember { mutableStateOf(false) }
     val showcaseAlpha = remember { Animatable(0f) }
 
-    // 대국 중 가끔 찾아오는 눈·비
+    // 대국 중 찾아오는 눈·비·벚꽃·낙엽
     var weatherKind by remember { mutableStateOf(WeatherKind.NONE) }
     var weatherSeed by remember { mutableStateOf(0) }
     var weatherDuration by remember { mutableStateOf(1L) }
@@ -141,21 +142,36 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
         }
     }
 
-    // 대국 중 가끔 눈·비가 내립니다(15~25초).
-    LaunchedEffect(game.inGame) {
+    // 대국 중 날씨
+    //  - 자동(기본): 예전처럼 가끔(45~95초) 눈·비·벚꽃·낙엽이 찾아옵니다(15~25초).
+    //  - 설정에서 효과를 고르면: 그 효과가 **바로** 시작되어 대국 내내 이어집니다.
+    //    그래서 보고 싶은 효과를 골라 바로 확인할 수 있습니다.
+    LaunchedEffect(game.inGame, game.weatherChoice) {
         weatherKind = WeatherKind.NONE
+        weatherProgress.snapTo(0f)
         if (!game.inGame) return@LaunchedEffect
-        while (isActive) {
-            delay(WeatherRules.gapMs())
-            if (!game.inGame || game.status.over) continue
-            val kind = WeatherRules.pick()
-            val duration = WeatherRules.durationMs()
-            weatherSeed = Random.nextInt(1, 1_000_000)
-            weatherDuration = duration
-            weatherKind = kind
-            weatherProgress.snapTo(0f)
-            weatherProgress.animateTo(1f, tween(duration.toInt(), easing = LinearEasing))
-            weatherKind = WeatherKind.NONE
+        when (val fixed = game.weatherChoice.kind) {
+            WeatherKind.NONE -> Unit
+            null -> {
+                // 자동(랜덤)
+                while (isActive) {
+                    delay(WeatherRules.gapMs())
+                    if (!game.inGame || game.status.over) continue
+                    val kind = WeatherRules.pick()
+                    val duration = WeatherRules.durationMs()
+                    weatherSeed = Random.nextInt(1, 1_000_000)
+                    weatherDuration = duration
+                    weatherKind = kind
+                    weatherProgress.snapTo(0f)
+                    weatherProgress.animateTo(1f, tween(duration.toInt(), easing = LinearEasing))
+                    weatherKind = WeatherKind.NONE
+                }
+            }
+            else -> {
+                // 고른 효과 — 랜덤을 기다리지 않고 바로 나옵니다.
+                // (그리는 일은 LoopingWeatherOverlay 가 스스로 이어서 맡습니다.)
+                weatherKind = fixed
+            }
         }
     }
 
@@ -248,11 +264,19 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                     split = split.value,
                     splitEvent = game.splitSeq,
                     splitPos = game.splitPos,
-                    weather = weatherKind,
-                    wet = WeatherRules.wetness(
-                        (weatherProgress.value * weatherDuration).toLong(),
-                        weatherDuration
-                    ),
+                    weather = if (game.weatherChoice.isFixed) {
+                        game.weatherChoice.kind ?: WeatherKind.NONE
+                    } else {
+                        weatherKind
+                    },
+                    wet = if (game.weatherChoice.isFixed) {
+                        1f
+                    } else {
+                        WeatherRules.wetness(
+                            (weatherProgress.value * weatherDuration).toLong(),
+                            weatherDuration
+                        )
+                    },
                     weatherSeed = weatherSeed,
                     onTap = { game.onSquare(it) },
                     modifier = Modifier
@@ -260,15 +284,27 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                         .align(Alignment.Center)
                         .graphicsLayer { translationX = shake.value * 7f }
                 )
-                // 눈송이·빗줄기는 판 위에 그립니다(알과 격자선을 가리지 않게 가늘게).
-                WeatherOverlay(
-                    kind = weatherKind,
-                    progress = weatherProgress.value,
-                    seed = weatherSeed,
-                    modifier = Modifier
-                        .size(boardW, boardH)
-                        .align(Alignment.Center)
-                )
+                // 눈송이·빗줄기·꽃잎·낙엽은 판 위에 그립니다(알과 격자선을 가리지 않게 가늘게).
+                val overlayModifier = Modifier
+                    .size(boardW, boardH)
+                    .align(Alignment.Center)
+                    .testTag("weatherOverlay")
+                if (game.weatherChoice.isFixed) {
+                    // 고른 효과 — 스스로 계속 흐르며 대국 내내 이어집니다.
+                    LoopingWeatherOverlay(
+                        kind = game.weatherChoice.kind ?: WeatherKind.NONE,
+                        seed = 7000 + (game.weatherChoice.kind?.ordinal ?: 0),
+                        modifier = overlayModifier
+                    )
+                } else {
+                    WeatherOverlay(
+                        kind = weatherKind,
+                        phase = weatherProgress.value,
+                        alpha = WeatherRules.envelope(weatherProgress.value),
+                        seed = weatherSeed,
+                        modifier = overlayModifier
+                    )
+                }
             }
 
             // 내가 잡은 상대 알 (보드 아래쪽 = 내 진영)

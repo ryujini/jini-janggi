@@ -21,7 +21,12 @@ enum class BoardStyle(
     val dot: Color,
     val frameEdge: Color,
     /** 참고 사진과 같은 원목 텍스처(drawable-nodpi/board_wood.png)를 쓰는 판. */
-    val photo: Boolean = false
+    val photo: Boolean = false,
+    /**
+     * 두꺼운 나무판의 입체 연출 — 아래·오른쪽 옆면(단면 베벨), 바닥 그림자,
+     * 음각으로 파인 격자선, 테두리 하이라이트를 함께 그립니다. (v1.0.14)
+     */
+    val threeD: Boolean = false
 ) {
     PRESSED_WOOD(
         label = "사진 원목",
@@ -75,6 +80,27 @@ enum class BoardStyle(
         border = Color(0xFF6E7F6C),
         dot = Color(0xFF5B6D5A),
         frameEdge = Color(0xFF28322B)
+    ),
+
+    /**
+     * 3D 원목 — 첫 번째 '사진 원목' 판을 바탕으로, 위에서 내려다보는 정면 각도는 그대로 두고
+     * 판 자체만 두껍게 만듭니다. 아래·오른쪽 옆면(두께), 바닥 그림자, 음각 격자선,
+     * 테두리 하이라이트로 실제 나무판을 손에 든 듯한 입체감을 냅니다.
+     */
+    WOOD_3D(
+        label = "3D 원목",
+        note = "두꺼운 입체판",
+        frame = listOf(Color(0xFFE0BC6A), Color(0xFFCFA24A), Color(0xFF8C6726)),
+        face = listOf(Color(0xFFDFB45A), Color(0xFFD9AE52), Color(0xFFD2A64A), Color(0xFFCF9F44)),
+        grainLight = Color(0xFFF6DCA0),
+        grainDark = Color(0xFFB68A3C),
+        line = Color(0xFF2B1E10),
+        heavyLine = Color(0xFF2B1E10),
+        border = Color(0xFF2B1E10),
+        dot = Color(0xFF2B1E10),
+        frameEdge = Color(0xFF2E1D07),
+        photo = true,
+        threeD = true
     )
 }
 
@@ -94,7 +120,9 @@ enum class PieceStyle(
     val choText: Color,
     val hanText: Color,
     /** 참고 사진과 같은 알 스프라이트(drawable-nodpi/piece_*.png)를 쓰는 알. */
-    val photo: Boolean = false
+    val photo: Boolean = false,
+    /** 두툼한 옆면·윗면 베벨·빛 반사·선택 시 공중에 뜨는 입체 연출을 쓰는 알. (v1.0.14) */
+    val threeD: Boolean = false
 ) {
     IVORY_3D(
         label = "사진 상아",
@@ -136,5 +164,22 @@ enum class PieceStyle(
         innerRing = Color(0xFF8A6A3F),
         choText = Color(0xFFD6ECDC),
         hanText = Color(0xFFF4CE93)
+    ),
+
+    /**
+     * 3D 입체 — 첫 번째 '사진 상아' 알의 색을 바탕으로, 정면 각도는 그대로 두고
+     * 팔각 옆면을 두껍게 세우고 윗면에 빛을 올려 실제 나무 알처럼 도톰하게 그립니다.
+     * 선택하면 알이 살짝 공중으로 떠오르고 그림자가 아래로 멀어집니다.
+     */
+    PIECE_3D(
+        label = "3D 입체",
+        note = "두툼한 상아알",
+        face = listOf(Color(0xFFFAFBFC), Color(0xFFF2F4F6), Color(0xFFDFE3E7)),
+        wall = listOf(Color(0xFFDCDEE1), Color(0xFF9AA0A6), Color(0xFF61686E)),
+        edge = Color(0xFF5C6268),
+        innerRing = Color(0xFFC2C7CC),
+        choText = Color(0xFF12267E),
+        hanText = Color(0xFFC41C16),
+        threeD = true
     )
 }

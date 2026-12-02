@@ -73,8 +73,8 @@ class V111Test {
             "MediaPipe tasks-genai 의존성이 남아 있습니다",
             gradle.contains("tasks-genai") || gradle.contains("mediapipe")
         )
-        assertEquals("versionCode", 15, BuildConfig.VERSION_CODE)
-        assertEquals("1.0.13", BuildConfig.VERSION_NAME)
+        assertEquals("versionCode", 16, BuildConfig.VERSION_CODE)
+        assertEquals("1.0.14", BuildConfig.VERSION_NAME)
 
         val manifest = File("src/main/AndroidManifest.xml").readText()
         assertFalse(manifest.contains("JINI_MODEL_SHARE"))

@@ -146,7 +146,7 @@ class UiSmokeTest {
         rule.onNodeWithText("AI 엔진").assertDoesNotExist()
         rule.onNodeWithText("온디바이스 Gemma 4").assertDoesNotExist()
         rule.onNodeWithText("업데이트 확인").assertExists()
-        rule.onNodeWithText("지금 버전 v1.0.13 (versionCode 15)").assertExists()
+        rule.onNodeWithText("지금 버전 v1.0.14 (versionCode 16)").assertExists()
     }
 
     @Test
