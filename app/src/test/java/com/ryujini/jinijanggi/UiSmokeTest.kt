@@ -79,8 +79,8 @@ class UiSmokeTest {
     }
 
     @Test
-    fun boardRendersSplitEffectWithoutCrashing() {
-        // 차가 잡힌 순간의 판 쪼개짐 연출(그림 캡처 + 조각 그리기)이 죽지 않는지 확인합니다.
+    fun boardRendersChariotImpactWithoutCrashing() {
+        // 차가 잡힌 순간의 충격파 임팩트가 죽지 않는지 확인합니다.
         val board = com.ryujini.jinijanggi.game.Board.initial(Charim.MA_SANG_SANG_MA, Charim.MA_SANG_SANG_MA)
         rule.setContent {
             JiniJanggiTheme {
@@ -92,8 +92,9 @@ class UiSmokeTest {
                     hint = null,
                     checkSide = null,
                     userSide = Side.CHO,
-                    split = 1f,
-                    splitEvent = 1,
+                    impact = 0.5f,
+                    impactEvent = 1,
+                    impactPos = com.ryujini.jinijanggi.game.Rules.index(5, 5),
                     onTap = {},
                     modifier = androidx.compose.ui.Modifier.size(360.dp, 400.dp)
                 )
@@ -146,7 +147,7 @@ class UiSmokeTest {
         rule.onNodeWithText("AI 엔진").assertDoesNotExist()
         rule.onNodeWithText("온디바이스 Gemma 4").assertDoesNotExist()
         rule.onNodeWithText("업데이트 확인").assertExists()
-        rule.onNodeWithText("지금 버전 v1.0.14 (versionCode 16)").assertExists()
+        rule.onNodeWithText("지금 버전 v1.0.15 (versionCode 17)").assertExists()
     }
 
     @Test

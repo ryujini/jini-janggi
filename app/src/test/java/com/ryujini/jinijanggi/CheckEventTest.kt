@@ -45,7 +45,9 @@ class CheckEventTest {
             // 장군을 거는 초 차
             x == 4 && y == 1 -> Piece(Side.CHO, Kind.CHARIOT)
             // 외통수가 아닐 때는 한이 둘 수 있는 수를 하나 남겨 둡니다.
+            // (v1.0.14: 남은 기물이 10점 이하면 자동으로 점수 계산으로 끝나므로, 차를 하나 더 둡니다.)
             !mate && x == 0 && y == 9 -> Piece(Side.HAN, Kind.SOLDIER)
+            !mate && x == 8 && y == 8 -> Piece(Side.HAN, Kind.CHARIOT)
             // 외통수일 때는 궁의 퇴로를 모두 막습니다.
             mate && x == 3 && y == 1 -> Piece(Side.CHO, Kind.CHARIOT)
             mate && x == 5 && y == 1 -> Piece(Side.CHO, Kind.CHARIOT)

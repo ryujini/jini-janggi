@@ -34,6 +34,9 @@ class MoveLimitTest {
             x == 4 && y == 9 -> Piece(Side.HAN, Kind.GENERAL)
             choExtra && x == 0 && y == 0 -> Piece(Side.CHO, Kind.CHARIOT)
             !choExtra && x == 0 && y == 9 -> Piece(Side.HAN, Kind.CHARIOT)
+            // v1.0.14: 남은 기물 10점 이하 자동 종료에 먼저 걸리지 않도록 양쪽에 차를 하나씩 더 둡니다.
+            x == 8 && y == 0 -> Piece(Side.CHO, Kind.CHARIOT)
+            x == 8 && y == 9 -> Piece(Side.HAN, Kind.CHARIOT)
             else -> null
         }
     }

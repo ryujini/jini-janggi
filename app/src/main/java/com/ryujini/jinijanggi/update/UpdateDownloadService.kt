@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.ryujini.jinijanggi.MainActivity
 import com.ryujini.jinijanggi.R
+import com.ryujini.jinijanggi.net.NetworkPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,7 +55,7 @@ class UpdateDownloadService : Service() {
         /** 알림 갱신은 이 간격보다 자주 하지 않습니다(배터리·알림 소음). */
         private const val NOTIFY_INTERVAL_MS = 400L
 
-        /** 이 서비스로 내려받기를 시작합니다. */
+        /** 이 서비스로 내려받기를 시작합니다. '외부 인터넷 연결 허용' 이 꺼져 있으면 시작하지 않습니다. */
         fun start(
             context: Context,
             version: String,
@@ -62,6 +63,10 @@ class UpdateDownloadService : Service() {
             releaseName: String = "",
             auto: Boolean = false
         ) {
+            if (!NetworkPolicy.isAllowed()) {
+                UpdateDownloadStore.reset()
+                return
+            }
             val intent = Intent(context, UpdateDownloadService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_VERSION, version)
@@ -103,6 +108,12 @@ class UpdateDownloadService : Service() {
             }
 
             ACTION_START -> {
+                // 스위치를 끈 뒤에 늦게 도착한 시작 요청이면 바로 물러납니다.
+                if (!NetworkPolicy.isAllowed()) {
+                    UpdateDownloadStore.reset()
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
                 val version = intent.getStringExtra(EXTRA_VERSION)
                 val url = intent.getStringExtra(EXTRA_URL)
                 if (version.isNullOrBlank() || url.isNullOrBlank()) {
@@ -175,9 +186,9 @@ class UpdateDownloadService : Service() {
                             notifyDownloading(version, progress)
                         }
                     },
-                    isCancelled = { cancelled }
+                    isCancelled = { cancelled || !NetworkPolicy.isAllowed() }
                 )
-                if (cancelled) throw UpdateChecker.Cancelled()
+                if (cancelled || !NetworkPolicy.isAllowed()) throw UpdateChecker.Cancelled()
                 UpdateDownloadStore.set(UpdateDownloadState.Ready(version, file.absolutePath, auto = auto))
                 notifyReady(version, file)
                 // 설정에서 직접 '내려받아 설치'를 눌러 받은 것이고 앱이 화면에 떠 있으면 곧바로

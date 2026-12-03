@@ -41,8 +41,8 @@ object SoundFx {
     private var loseId = 0
     private var tickId = 0
 
-    /** 차(車)가 잡힐 때 나는 전용 효과음 — "헉!" */
-    private var gaspId = 0
+    /** 차(車)가 잡힐 때 나는 묵직한 타격·충격 효과음. */
+    private var impactId = 0
 
     /** 나무 장기알 소리(piece_*). */
     private var woodMoveIds: IntArray = IntArray(0)
@@ -100,7 +100,7 @@ object SoundFx {
         winId = load(p, app, R.raw.win)
         loseId = load(p, app, R.raw.lose)
         tickId = load(p, app, R.raw.tick)
-        gaspId = load(p, app, GASP_RAW)
+        impactId = load(p, app, IMPACT_RAW)
     }
 
     private fun load(p: SoundPool, app: Context, res: Int): Int =
@@ -187,16 +187,16 @@ object SoundFx {
     }
 
     /**
-     * 차(車)가 잡힐 때 — 짧은 충격에 이어 들이켜는 숨과 탄식이 섞인 전용 "헉!".
-     * 일반 잡기 소리([move])와 따로 울립니다.
+     * 차(車)가 잡힐 때 — 낮게 터지는 묵직한 충격음.
+     * 큰 알이 장기판을 때리는 느낌을 내고, 일반 잡기 소리([move])와 따로 울립니다.
      */
-    fun gasp(enabled: Boolean) {
+    fun impact(enabled: Boolean) {
         if (!enabled) return
-        play(gaspId, 1f)
+        play(impactId, 1f)
     }
 
     /** 차가 잡힐 때 쓰는 소리 자원 — 시험에서 파일이 있는지 확인합니다. */
-    val gaspRes: Int get() = GASP_RAW
+    val impactRes: Int get() = IMPACT_RAW
 
     fun release() {
         try {
@@ -209,5 +209,5 @@ object SoundFx {
         loaded = false
     }
 
-    private val GASP_RAW = R.raw.chariot_gasp
+    private val IMPACT_RAW = R.raw.chariot_impact
 }

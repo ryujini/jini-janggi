@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
+import com.ryujini.jinijanggi.net.NetworkPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,6 +18,7 @@ import java.io.File
  * - 새 버전이 있고, 사용자가 그 버전을 "나중에"라고 하지 않았으면, 화면 조작 없이
  *   [UpdateDownloadService] 로 APK 를 미리 받아 둡니다(알림바에 진행률만 보임).
  * - 다 받으면 앱 안에서 "새 버전이 준비됐어요" 창을 띄웁니다([com.ryujini.jinijanggi.ui.AutoUpdatePrompt]).
+ * - 설정 › **외부 인터넷 연결 허용** 이 꺼져 있으면([NetworkPolicy]) 확인조차 하지 않습니다.
  *
  * 왠만하면 Wi-Fi 에서만 미리 받습니다 — 사용자가 시키지 않은 내려받기로 데이터 요금을
  * 쓰지 않도록. (설정에서 직접 '내려받아 설치'를 누르면 Wi-Fi 가 아니어도 받습니다.)
@@ -37,6 +39,8 @@ object UpdateAutoCheck {
 
     /** 앱 시작 때 한 번만 부릅니다. 이미 받는 중이거나 받아 둔 것이 있으면 아무 것도 하지 않습니다. */
     fun checkAndPrefetch(context: Context) {
+        // '외부 인터넷 연결 허용' 이 꺼져 있으면 바깥으로 나가지 않습니다.
+        if (!NetworkPolicy.isAllowed()) return
         if (started) return
         started = true
         val app = context.applicationContext
@@ -45,7 +49,17 @@ object UpdateAutoCheck {
         scope.launch { runCatching { run(app) } }
     }
 
+    /**
+     * 설정에서 '외부 인터넷 연결 허용' 을 다시 켰을 때 — 이번 실행에서 한 번만 확인하는 문을 열고
+     * 다시 확인합니다. (앱을 켜 둔 채 스위치를 켜도 곧바로 업데이트를 확인합니다.)
+     */
+    fun checkNow(context: Context) {
+        started = false
+        checkAndPrefetch(context)
+    }
+
     private fun run(context: Context) {
+        if (!NetworkPolicy.isAllowed()) return
         if (UpdateDownloadStore.state.value !is UpdateDownloadState.Idle) return
         if (!onUnmeteredNetwork(context)) return
         val release = UpdateChecker.fetchLatest()

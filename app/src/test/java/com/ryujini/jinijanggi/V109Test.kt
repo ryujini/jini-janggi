@@ -22,7 +22,7 @@ import com.ryujini.jinijanggi.game.WeatherRules
 import com.ryujini.jinijanggi.ui.ChristmasRules
 import com.ryujini.jinijanggi.ui.Haptics
 import com.ryujini.jinijanggi.ui.MusicPlayer
-import com.ryujini.jinijanggi.ui.SplitAnimation
+import com.ryujini.jinijanggi.ui.ChariotImpact
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -262,25 +262,26 @@ class V109Test {
     }
 
     @Test
-    fun splitAnimationReturnsToZero() = runBlocking(FastClock()) {
-        val split = Animatable(0f)
-        var peaked = false
-        SplitAnimation.run(split, onPeak = { peaked = true })
-        assertTrue("연출 중에 판이 갈라져야 합니다", peaked)
-        assertEquals("연출이 끝나면 판은 반드시 원래대로 돌아옵니다", 0f, split.value, 0.0001f)
-        assertEquals(0f, split.targetValue, 0.0001f)
-        assertEquals(800, SplitAnimation.TOTAL_MS)
+    fun chariotImpactRunsAndReturnsToZero() = runBlocking(FastClock()) {
+        val impact = Animatable(0f)
+        var reached = false
+        ChariotImpact.run(impact, onPeak = { reached = true })
+        assertTrue("연출이 끝까지 돌아야 합니다", reached)
+        assertEquals("연출이 끝나면 아무것도 남지 않아야 합니다", 0f, impact.value, 0.0001f)
+        assertEquals(0f, impact.targetValue, 0.0001f)
+        assertTrue("충격파 연출은 짧고 묵직해야 합니다", ChariotImpact.TOTAL_MS in 300..900)
+        assertTrue("판 흔들림은 충격파보다 짧아야 합니다", ChariotImpact.SHAKE_MS < ChariotImpact.TOTAL_MS)
     }
 
     @Test
-    fun cancelledSplitAnimationStillSnapsBack() = runBlocking(FastClock()) {
-        val split = Animatable(0f)
-        val job = launch { SplitAnimation.run(split) }
-        // 가장 벌어진 모습을 머금는 동안 취소합니다.
-        delay(120)
-        assertTrue("취소 전에는 갈라져 있어야 합니다", split.value > 0.5f)
+    fun cancelledChariotImpactStillSnapsBack() = runBlocking(FastClock()) {
+        val impact = Animatable(0f)
+        val job = launch { ChariotImpact.run(impact) }
+        // 아주 짧게 돌다가 취소합니다 — 도중이든 끝난 뒤든, 취소된 연출은 판에 남지 않아야 합니다.
+        delay(1)
         job.cancelAndJoin()
-        assertEquals("취소되어도 판은 원래대로", 0f, split.value, 0.0001f)
+        assertEquals("취소되어도 연출은 남지 않습니다", 0f, impact.value, 0.0001f)
+        assertEquals("목표값도 0 으로 돌아와야 합니다", 0f, impact.targetValue, 0.0001f)
     }
 
     /* ---------------- 10. 진동 ---------------- */
@@ -295,8 +296,8 @@ class V109Test {
             assertEquals("${kind.label}: 처음은 기다리는 시간", 0L, timings[0])
             assertTrue("${kind.label}: 세기는 0~255", amps.all { it in 0..255 })
         }
-        // 이중·2연타 진동 — 판 쪼개짐과 장군은 두 번 울립니다.
-        assertTrue(Haptics.pattern(Haptics.Kind.SPLIT).size > 3)
+        // 이중·2연타 진동 — 차 임팩트와 장군은 두 번 울립니다.
+        assertTrue(Haptics.pattern(Haptics.Kind.IMPACT).size > 3)
         assertTrue(Haptics.pattern(Haptics.Kind.CHECK).size > 3)
     }
 

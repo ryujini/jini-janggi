@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import android.widget.Toast
+import com.ryujini.jinijanggi.net.NetworkPolicy
 import com.ryujini.jinijanggi.update.UpdateAutoCheck
 import com.ryujini.jinijanggi.update.UpdateChecker
 import com.ryujini.jinijanggi.update.UpdateDownloadState
@@ -35,6 +36,8 @@ fun AutoUpdatePrompt() {
 
     val ready = state as? UpdateDownloadState.Ready
     LaunchedEffect(ready?.version, ready?.auto) {
+        // '외부 인터넷 연결 허용' 이 꺼져 있으면 업데이트 권유 창을 띄우지 않습니다.
+        if (!NetworkPolicy.isAllowed()) return@LaunchedEffect
         val r = ready
         if (r != null && r.auto && !UpdateAutoCheck.isSnoozed(context, r.version)) {
             asking = r.version

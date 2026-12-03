@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.ryujini.jinijanggi.engine.FallbackAi
 import com.ryujini.jinijanggi.engine.UciEngine
+import com.ryujini.jinijanggi.net.NetworkPolicy
 import com.ryujini.jinijanggi.ui.AppThemeMode
 import com.ryujini.jinijanggi.ui.BoardStyle
 import com.ryujini.jinijanggi.ui.Haptics
@@ -86,6 +87,24 @@ class GameController(context: Context) {
      */
     var weatherChoice by mutableStateOf(WeatherChoice.AUTO)
         private set
+
+    /**
+     * 설정 › **외부 인터넷 연결 허용** (기본 켜짐).
+     *
+     * 끄면 자동 업데이트 확인·APK 내려받기·AdMob 광고 요청을 모두 멈추고, 대국·복기·사활·
+     * 사진첩 같은 로컬 기능만 씁니다. 값은 [NetworkPolicy] 가 들고 있어 화면 밖(서비스·광고)도
+     * 같은 값을 봅니다.
+     */
+    val internetAllowed: Boolean get() = NetworkPolicy.isAllowed()
+
+    /** 이 스위치가 바뀌었을 때 앱이 할 정리(진행 중인 내려받기 취소 등) — MainActivity 가 연결합니다. */
+    var onInternetAllowedChanged: ((Boolean) -> Unit)? = null
+
+    fun setInternetAllowed(on: Boolean) {
+        if (NetworkPolicy.isAllowed() == on) return
+        NetworkPolicy.set(app, on)
+        runCatching { onInternetAllowedChanged?.invoke(on) }
+    }
 
     fun selectSide(side: Side) {
         mySide = side
@@ -248,17 +267,20 @@ class GameController(context: Context) {
     var rewardSeq by mutableStateOf(0)
         private set
 
-    /* ---------- 차가 잡힐 때 판 쪼개짐 ---------- */
+    /* ---------- 차(車)가 잡힐 때의 임팩트 ---------- */
 
-    /** 차(車)가 잡힐 때마다 하나씩 늘어납니다. 화면이 판 쪼개짐 연출을 띄우는 신호. */
-    var splitSeq by mutableStateOf(0)
+    /**
+     * 차(車)가 잡힐 때마다 하나씩 늘어납니다. 화면이 충격파 임팩트 연출을 띄우는 신호.
+     * (v1.0.14 — 예전의 판 쪼개짐 연출을 걷어 내고 충격파·섬광·파편으로 바꿨습니다.)
+     */
+    var impactSeq by mutableStateOf(0)
         private set
 
     /**
      * 차(車)가 **잡힌 자리**(판 번호 0..89). -1 이면 아직 없습니다.
-     * 화면은 판 전체가 아니라 이 자리 주변만 쪼개지게 그립니다.
+     * 화면은 이 자리에서 충격파가 퍼지게 그립니다.
      */
-    var splitPos by mutableStateOf(-1)
+    var impactPos by mutableStateOf(-1)
         private set
 
     /* ---------- 대국 상태 ---------- */
@@ -317,6 +339,16 @@ class GameController(context: Context) {
 
     /** AI 가 "희망 없다"는 평가를 연속으로 받은 횟수. */
     private var aiHopelessStreak = 0
+
+    /** 장군 임팩트 연출이 끝나는 시각(epoch ms). 그 전에는 AI 가 다음 수를 두지 않습니다. */
+    private var checkImpactUntil = 0L
+
+    /** 내 차례가 된 시각(epoch ms) — 사용자가 한 수에 쓴 시간을 재는 기준입니다. */
+    private var userTurnStartedAt = 0L
+
+    /** 사용자가 한 수에 쓴 시간의 평균(ms)과 그 표본 수. */
+    private var userPaceAvgMs = 0.0
+    private var userPaceSamples = 0
 
     /* ---------- 대국이력 ---------- */
 
@@ -378,6 +410,7 @@ class GameController(context: Context) {
     private var recordedGeneration = -1
 
     init {
+        NetworkPolicy.load(app)
         load()
         board = Board.initial(myCharim, aiCharim)
         hasSaved = GameStore.decode(prefs.getString(KEY_SAVED, null)) != null
@@ -422,10 +455,13 @@ class GameController(context: Context) {
         choCaptured = emptyList()
         hanCaptured = emptyList()
         anim = null
-        // 이전 판의 차 쪼개짐 신호가 남아 있으면 대국을 시작하자마자 연출이 터집니다.
+        // 이전 판의 차 임팩트 신호가 남아 있으면 대국을 시작하자마자 연출이 터집니다.
         // 새 판에서는 신호(seq)와 자리(pos)를 반드시 함께 처음으로 돌립니다.
-        splitSeq = 0
-        splitPos = -1
+        impactSeq = 0
+        impactPos = -1
+        checkImpactUntil = 0L
+        userPaceSamples = 0
+        userPaceAvgMs = 0.0
         moveCount = 0
         choClock = PlayerClock.fresh(timeControl)
         hanClock = PlayerClock.fresh(timeControl)
@@ -435,6 +471,7 @@ class GameController(context: Context) {
         repetition.reset(board, turn)
         clearSaved()
         startClock()
+        userTurnStartedAt = System.currentTimeMillis()
         scope.launch { getEngine() }
         if (mySide == Side.HAN) aiTurn()
     }
@@ -485,9 +522,11 @@ class GameController(context: Context) {
         checkSide = null
         checkSeq = 0
         anim = null
-        // 이전 판의 쪼개짐 신호가 남아 대국을 이어가자마자 연출이 터지지 않게 함께 처음으로 돌립니다.
-        splitSeq = 0
-        splitPos = -1
+        // 이전 판의 임팩트 신호가 남아 대국을 이어가자마자 연출이 터지지 않게 함께 처음으로 돌립니다.
+        impactSeq = 0
+        impactPos = -1
+        checkImpactUntil = 0L
+        userTurnStartedAt = System.currentTimeMillis()
         inGame = true
         choClock = g.choClock ?: PlayerClock.fresh(timeControl)
         hanClock = g.hanClock ?: PlayerClock.fresh(timeControl)
@@ -646,20 +685,26 @@ class GameController(context: Context) {
         val sound = soundOn
         val hit = victim != null
         val soundStyle = pieceSound
-        // 차(車)가 잡히면 판이 쪼개지는 연출을 울립니다(잡힌 자리 주변만).
+        // 차(車)가 잡히면 잡힌 자리에서 묵직한 충격파 임팩트를 울립니다.
         val chariotFell = victim?.kind == Kind.CHARIOT
         if (chariotFell) {
-            splitPos = Rules.index(m.tx, m.ty)
-            splitSeq += 1
+            impactPos = Rules.index(m.tx, m.ty)
+            impactSeq += 1
         }
+        // 사람이 이 수를 두기까지 걸린 시간을 재 두었다가, AI 응수 템포를 맞추는 데 씁니다.
+        if (side == mySide) {
+            val spent = System.currentTimeMillis() - userTurnStartedAt
+            if (userTurnStartedAt > 0L && spent in MIN_USER_PACE_MS..MAX_USER_PACE_MS) noteUserPace(spent)
+        }
+        if (side.other == mySide) userTurnStartedAt = System.currentTimeMillis()
         scope.launch {
             // 알이 미끄러져 도착한 뒤에 소리와 진동이 나도록 맞춥니다.
             delay(ANIM_MS)
-            // 차가 잡히면 일반 잡기 소리 대신 전용 "헉!" 이 울립니다.
-            if (chariotFell) SoundFx.gasp(sound) else SoundFx.move(sound, hit, soundStyle)
+            // 차가 잡히면 일반 잡기 소리 대신 묵직한 타격음이 울립니다.
+            if (chariotFell) SoundFx.impact(sound) else SoundFx.move(sound, hit, soundStyle)
             haptic(
                 when {
-                    chariotFell -> Haptics.Kind.SPLIT
+                    chariotFell -> Haptics.Kind.IMPACT
                     hit -> Haptics.Kind.CAPTURE
                     else -> Haptics.Kind.MOVE
                 }
@@ -691,6 +736,11 @@ class GameController(context: Context) {
         turn = side.other
         repetition.record(board, turn, side)
         resetByoyomi(side)
+        if (side == mySide) {
+            val spent = System.currentTimeMillis() - userTurnStartedAt
+            if (userTurnStartedAt > 0L && spent in MIN_USER_PACE_MS..MAX_USER_PACE_MS) noteUserPace(spent)
+        }
+        if (side.other == mySide) userTurnStartedAt = System.currentTimeMillis()
         SoundFx.pick(soundOn, pieceSound)
         haptic(Haptics.Kind.MOVE)
         notice = "${side.korean} 한수쉼"
@@ -706,6 +756,19 @@ class GameController(context: Context) {
             persistGame()
             aiTurn()
         }
+    }
+
+    /**
+     * 남은 기물 점수가 [MATERIAL_END_LIMIT] 이하가 된 진영이 있으면, 기존 점수 계산·차이 판정으로
+     * 대국을 끝냅니다(관리 규칙: 차13·포7·마5·상3·사3·졸병2, 궁은 0점).
+     *
+     * 예) 한(漢)이 차·포를 모두 잃고 마·상·사·졸만 남아 10점 이하가 되면, 더 두지 않고
+     * 초·한의 기물 점수 차이로 승패를 냅니다.
+     */
+    internal fun materialLimitReached(): Boolean {
+        val cho = Rules.material(board, Side.CHO)
+        val han = Rules.material(board, Side.HAN)
+        return cho <= MATERIAL_END_LIMIT || han <= MATERIAL_END_LIMIT
     }
 
     private fun scoreResult(lead: String = "") {
@@ -739,6 +802,12 @@ class GameController(context: Context) {
             )
             return true
         }
+        // 남은 기물 점수가 10점 이하가 된 진영이 있으면 더 두지 않고 점수로 승부를 냅니다.
+        if (materialLimitReached()) {
+            val left = minOf(Rules.material(board, Side.CHO), Rules.material(board, Side.HAN))
+            scoreResult("남은 기물 ${left}점(기준 ${MATERIAL_END_LIMIT}점 이하)")
+            return true
+        }
         // 정해 둔 수([MOVE_LIMIT])를 다 채웠으면 외통수가 아닌 한 기물 점수로 승패를 냅니다.
         if (moves.size >= MOVE_LIMIT) {
             scoreResult("${MOVE_LIMIT}수 제한") 
@@ -767,6 +836,8 @@ class GameController(context: Context) {
         if (checking && previous == null) {
             checkSeq += 1
             if (!silent) {
+                // 장군 임팩트가 끝날 때까지는 AI 가 다음 수를 두지 않습니다(aiTurn 의 대기 문턱).
+                checkImpactUntil = System.currentTimeMillis() + CHECK_IMPACT_TOTAL_MS
                 // 알이 다 착지할 즈음(약 0.5초 뒤)에 장군 임팩트가 터집니다.
                 scope.launch {
                     delay(CHECK_IMPACT_DELAY_MS)
@@ -785,6 +856,7 @@ class GameController(context: Context) {
         status = st
         thinking = false
         checkSide = null
+        checkImpactUntil = 0L
         stopClock()
         // 저장된 대국을 먼저 지우고 기록을 남깁니다.
         // (기록 쪽에도 판 번호 자물쇠가 있어, 저장이 되살아나도 같은 판이 두 번 쌓이지 않습니다.)
@@ -1034,10 +1106,10 @@ class GameController(context: Context) {
             if (gen != generation) return@launch
 
             // 사람이 생각하는 것처럼 잠깐 뜸을 들입니다.
-            // 쉬운 자리는 짧게, 어려운 자리는 길게 — 엔진이 곧바로 답해도 바로 튀어나오지 않습니다.
+            // 장군 임팩트 연출이 한창이면, 연출이 끝난 뒤에 두도록 그만큼 더 기다립니다.
             val target = humanThinkMs(snapshot, side, plyNumber, candidateCount)
             val elapsed = System.currentTimeMillis() - started
-            val wait = target - elapsed
+            val wait = aiWaitMs(target, elapsed, checkImpactUntil, System.currentTimeMillis())
             if (wait > 0L) delay(wait)
             if (gen != generation) return@launch
 
@@ -1088,11 +1160,12 @@ class GameController(context: Context) {
     /**
      * AI 가 한 수를 두기까지 뜸을 들이는 시간(ms).
      *
-     * - 쉬운 자리(포진 초반·둘 수가 하나뿐인 강제 수·바로 되잡는 수) : 550~750ms
-     * - 어려운 자리(장군을 당한 자리·기물이 많이 얽힌 중반·접전)                : 950~1500ms
-     * - 그 밖의 보통 자리                                                     : 700~1000ms
+     * - **초반(8수 이전)**: 자리와 상관없이 짧게 응수합니다(약 0.3~0.5초 + 알 도착 시간).
+     * - **중반 이후**: 사용자가 한 수에 쓴 시간([userPaceAvgMs])에 맞춰 템포를 조절합니다.
+     *   사용자가 빨리 두면 AI 도 빠르게, 천천히 두면 조금 여유 있게 응수합니다.
+     * - 장군을 당한 자리·기물이 얽힌 접전은 그보다 조금 더 고민합니다(최대 약 5초).
      *
-     * 사용자의 알이 판에 닿는 시간([ANIM_MS])을 더해, 알이 멈춘 뒤에야 상대가 움직이게 합니다.
+     * 여기에 사용자의 알이 판에 닿는 시간([ANIM_MS])을 더해, 알이 멈춘 뒤에야 상대가 움직이게 합니다.
      */
     private fun humanThinkMs(board: Board, side: Side, ply: Int, candidateCount: Int): Long {
         val inCheck = Rules.inCheck(board, side)
@@ -1106,15 +1179,24 @@ class GameController(context: Context) {
             (ply >= 14 && diff in -6.0..6.0) ||
             (ply >= 20 && captures >= 2) ||
             (ply >= 24 && pieces >= 16)
-        val easy = !hard && (ply <= 8 || candidateCount == 1 || captures >= 1 && ply <= 12)
 
-        val think = when {
-            hard -> 950L + Random.nextLong(0L, 550L)   // 힘든 자리 — 길게 고민
-            easy -> 550L + Random.nextLong(0L, 200L)   // 쉬운 자리 — 가볍게
-            else -> 700L + Random.nextLong(0L, 300L)   // 보통
+        if (ply <= EARLY_PLY) {
+            // 초반 — 포진 단계라 생각할 것이 적습니다. 곧바로(그래도 알이 떨어지고 나서) 응수합니다.
+            return ANIM_MS + EARLY_THINK_MIN_MS + Random.nextLong(0L, EARLY_THINK_JITTER_MS)
         }
-        // 알이 도착하는 시간만큼은 더 기다려, 사람이 둔 뒤 알이 멈춘 다음에 상대가 두게 합니다.
-        return think + ANIM_MS + Random.nextLong(0L, 90L)
+
+        // 사용자가 둔 시간의 평균에 맞춘다. 아직 잰 적이 없으면 2.6초를 기준으로 둡니다.
+        val pace = if (userPaceSamples > 0) userPaceAvgMs else DEFAULT_USER_PACE_MS
+        val scaled = (pace * USER_PACE_FACTOR).coerceIn(MIN_THINK_MS, MAX_THINK_MS)
+        val hardBonus = if (hard) HARD_THINK_BONUS_MS else 0L
+        return ANIM_MS + scaled.toLong() + hardBonus + Random.nextLong(0L, THINK_JITTER_MS)
+    }
+
+    /** 사용자가 한 수에 쓴 시간을 평균에 반영합니다(최근 몇 수에 더 무게를 둔 이동 평균). */
+    private fun noteUserPace(spentMs: Long) {
+        userPaceAvgMs = if (userPaceSamples <= 0) spentMs.toDouble()
+        else userPaceAvgMs * (1 - USER_PACE_WEIGHT) + spentMs * USER_PACE_WEIGHT
+        if (userPaceSamples < 100) userPaceSamples += 1
     }
 
     private suspend fun getEngine(): UciEngine? {
@@ -1172,9 +1254,11 @@ class GameController(context: Context) {
         choCaptured = emptyList()
         hanCaptured = emptyList()
         anim = null
-        // 시험용 판도 새 판이므로 쪼개짐 신호를 처음으로 돌립니다.
-        splitSeq = 0
-        splitPos = -1
+        // 시험용 판도 새 판이므로 임팩트 신호를 처음으로 돌립니다.
+        impactSeq = 0
+        impactPos = -1
+        checkImpactUntil = 0L
+        userTurnStartedAt = System.currentTimeMillis()
         moveCount = 0
         repetition.reset(position, toMove)
         choClock = PlayerClock.fresh(timeControl)
@@ -1200,6 +1284,19 @@ class GameController(context: Context) {
 
     /** 시험이 지금 판 번호를 확인할 때 씁니다. */
     internal fun gameIdForTest(): Long = gameId
+
+    /** 시험에서 사용자 착수 시간 표본을 직접 넣을 때 씁니다. */
+    internal fun noteUserPaceForTest(spentMs: Long) = noteUserPace(spentMs)
+
+    /** 시험에서 지금 설정으로 AI 가 뜸들이는 목표 시간을 확인할 때 씁니다. */
+    internal fun aiThinkTargetForTest(ply: Int, candidateCount: Int = 2): Long =
+        humanThinkMs(board, turn, ply, candidateCount)
+
+    /** 시험이 기억한 사용자 착수 평균을 확인할 때 씁니다. */
+    internal val userPaceMsForTest: Double get() = userPaceAvgMs
+
+    /** 시험이 장군 임팩트 종료 시각을 확인할 때 씁니다. */
+    internal val checkImpactUntilForTest: Long get() = checkImpactUntil
 
     /* ---------- 전체 초기화 ---------- */
 
@@ -1255,8 +1352,12 @@ class GameController(context: Context) {
         passStreak = 0
         checkSide = null
         checkSeq = 0
-        splitSeq = 0
-        splitPos = -1
+        impactSeq = 0
+        impactPos = -1
+        checkImpactUntil = 0L
+        userTurnStartedAt = 0L
+        userPaceSamples = 0
+        userPaceAvgMs = 0.0
         choCaptured = emptyList()
         hanCaptured = emptyList()
         moves.clear()
@@ -1269,6 +1370,8 @@ class GameController(context: Context) {
         // 소리도 처음 상태로 (캐럴 스위치 기본값 켜짐).
         MusicPlayer.setCarolEnabled(true)
         MusicPlayer.select(MusicPlayer.Track.NONE)
+        // '외부 인터넷 연결 허용' 도 처음(켜짐)으로 — 저장값은 위에서 통째로 지웠습니다.
+        NetworkPolicy.resetInMemory()
     }
 
     /* ---------- 도우미 ---------- */
@@ -1408,6 +1511,12 @@ class GameController(context: Context) {
         /** 한 판의 최대 수. 이 수를 채우면 외통수가 아닌 한 기물 점수로 승패를 냅니다. */
         const val MOVE_LIMIT = 200
 
+        /**
+         * 남은 기물 점수가 이 값(10점) 이하인 진영이 생기면, 더 두지 않고 점수 계산으로 대국을 끝냅니다.
+         * (궁은 0점이라, 차·포 같은 큰 기물을 모두 잃고 잔여 기물만 남은 상태입니다.)
+         */
+        const val MATERIAL_END_LIMIT = 10
+
         private const val KEY_SAVED = "savedGame"
         private const val KEY_HISTORY = "gameHistory"
         private const val KEY_REWARD = "rewardProgress"
@@ -1419,7 +1528,57 @@ class GameController(context: Context) {
         /** 장군이 났을 때 임팩트(화면 흔들림·배너·진동)까지의 시간(ms) — 알이 착지할 즈음. */
         const val CHECK_IMPACT_DELAY_MS = 500L
 
+        /** 장군 배너가 화면에 떠 있는 시간(ms) — GameScreen 의 CheckBanner 연출 길이. */
+        const val CHECK_BANNER_MS = 1_860L
+
+        /** 장군 임팩트가 시작해서 완전히 끝나는 때까지(ms). 이 동안 AI 는 다음 수를 두지 않습니다. */
+        const val CHECK_IMPACT_TOTAL_MS = CHECK_IMPACT_DELAY_MS + CHECK_BANNER_MS
+
         /** 알이 출발 칸에서 도착 칸으로 미끄러지는 시간(ms). */
         const val ANIM_MS = 300L
+
+        /* ---------- AI 응수 템포 ---------- */
+
+        /** 이 수까지는 초반으로 보고, 자리와 상관없이 짧게 응수합니다. */
+        const val EARLY_PLY = 8
+
+        /** 초반 응수의 기본 대기(ms)와 흔들림. */
+        const val EARLY_THINK_MIN_MS = 280L
+        const val EARLY_THINK_JITTER_MS = 220L
+
+        /** 사용자 착수 시간을 아직 재지 못했을 때의 기본값(ms). */
+        const val DEFAULT_USER_PACE_MS = 2_600.0
+
+        /** 사용자 착수 시간에 곱하는 비율 — 사용자보다 조금 빠르게 응수합니다. */
+        const val USER_PACE_FACTOR = 0.65
+
+        /** 응수 대기 하한·상한(ms). 너무 빨라 튀지 않고, 너무 길어 멈춘 것처럼 보이지 않게. */
+        const val MIN_THINK_MS = 500.0
+        const val MAX_THINK_MS = 4_200.0
+
+        /** 접전·장군을 당한 자리에 더하는 고민 시간(ms). */
+        const val HARD_THINK_BONUS_MS = 380L
+
+        /** 응수 대기에 섞는 흔들림(ms). */
+        const val THINK_JITTER_MS = 260L
+
+        /** 사용자 착수 시간 평균에서 새 표본에 주는 무게. */
+        const val USER_PACE_WEIGHT = 0.4
+
+        /** 사용자 착수 시간으로 인정하는 범위(ms) — 너무 짧거나 긴 값은 버립니다. */
+        const val MIN_USER_PACE_MS = 150L
+        const val MAX_USER_PACE_MS = 180_000L
     }
 }
+
+/**
+ * AI 가 다음 수를 두기 전에 기다려야 하는 시간(ms).
+ *
+ * 두 가지 중 **더 오래 기다려야 하는 쪽**을 따릅니다.
+ *  1. 사람처럼 뜸을 들이는 시간에서 엔진이 이미 쓴 시간을 뺀 나머지
+ *  2. 장군 임팩트 연출이 끝날 때까지 남은 시간 — 연출 중에는 AI 가 두지 않습니다
+ *
+ * 둘 다 이미 지났으면 0(바로 둘 수 있음)입니다.
+ */
+internal fun aiWaitMs(targetMs: Long, elapsedMs: Long, checkUntilMs: Long, nowMs: Long): Long =
+    maxOf(targetMs - elapsedMs, checkUntilMs - nowMs).coerceAtLeast(0L)

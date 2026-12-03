@@ -24,7 +24,7 @@ import java.io.File
  *  1. Gemma 추론·모델 파일·엔진 선택 코드가 남아 있지 않습니다(소스·의존성·매니페스트).
  *  2. 예전에 `ON_DEVICE_GEMMA` 를 골라 둔 저장값이 있어도 그대로 대국이 시작됩니다.
  *  3. 앱은 Fairy-Stockfish 한 엔진으로만 둡니다.
- *  4. 이전 판의 차(車) 쪼개짐 신호가 새 대국·이어하기에서 다시 터지지 않습니다.
+ *  4. 이전 판의 차(車) 임팩트 신호가 새 대국·이어하기에서 다시 터지지 않습니다.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -73,8 +73,8 @@ class V111Test {
             "MediaPipe tasks-genai 의존성이 남아 있습니다",
             gradle.contains("tasks-genai") || gradle.contains("mediapipe")
         )
-        assertEquals("versionCode", 16, BuildConfig.VERSION_CODE)
-        assertEquals("1.0.14", BuildConfig.VERSION_NAME)
+        assertEquals("versionCode", 17, BuildConfig.VERSION_CODE)
+        assertEquals("1.0.15", BuildConfig.VERSION_NAME)
 
         val manifest = File("src/main/AndroidManifest.xml").readText()
         assertFalse(manifest.contains("JINI_MODEL_SHARE"))
@@ -124,7 +124,7 @@ class V111Test {
         assertFalse(controller.contains("askCloudOrHub"))
     }
 
-    /* ---------------- 4. 이전 판의 차 쪼개짐이 새 대국에 남지 않습니다 ---------------- */
+    /* ---------------- 4. 이전 판의 차 임팩트가 새 대국에 남지 않습니다 ---------------- */
 
     /** 초 차가 한의 차를 잡을 수 있는 자리(대국이 끝나지 않게 졸을 몇 개 더 둡니다). */
     private fun chariotCaptureBoard(): Board = Board.build { x, y ->
@@ -143,53 +143,53 @@ class V111Test {
         game.placeForTest(chariotCaptureBoard(), Side.CHO)
         game.onSquare(Rules.index(5, 3))
         game.onSquare(Rules.index(5, 5))
-        assertEquals("차가 잡히면 쪼개짐 신호가 올라갑니다", 1, game.splitSeq)
-        assertEquals(Rules.index(5, 5), game.splitPos)
+        assertEquals("차가 잡히면 임팩트 신호가 올라갑니다", 1, game.impactSeq)
+        assertEquals(Rules.index(5, 5), game.impactPos)
     }
 
     @Test
-    fun newGameForgetsThePreviousChariotSplit() {
+    fun newGameForgetsThePreviousChariotImpact() {
         val game = GameController(context())
         game.selectTimeControl(TimeControl.byId("unlimited"))
         captureChariot(game)
 
         game.startGame()
         assertEquals(
-            "새 대국에서는 이전 판의 쪼개짐 신호가 남으면 안 됩니다",
+            "새 대국에서는 이전 판의 임팩트 신호가 남으면 안 됩니다",
             0,
-            game.splitSeq
+            game.impactSeq
         )
-        assertEquals("쪼개짐 자리도 처음으로 돌아갑니다", -1, game.splitPos)
+        assertEquals("임팩트 자리도 처음으로 돌아갑니다", -1, game.impactPos)
         game.close()
     }
 
     @Test
-    fun resumingAGameDoesNotReplayAnOldSplit() {
+    fun resumingAGameDoesNotReplayAnOldImpact() {
         // 저장된 판은 처음 자세에서 수순을 다시 두어 되살리므로, 시험용 판으로는 이어하기를 만들 수 없습니다.
-        // 이어하기 코드가 쪼개짐 신호를 함께 처음으로 돌리는지 소스로 확인합니다.
+        // 이어하기 코드가 임팩트 신호를 함께 처음으로 돌리는지 소스로 확인합니다.
         val controller = File("src/main/java/com/ryujini/jinijanggi/game/GameController.kt").readText()
         val resume = controller.substringAfter("fun resumeGame()").substringBefore("fun onSquare")
-        assertTrue("이어하기에서도 쪼개짐 신호를 0 으로 돌려야 합니다", resume.contains("splitSeq = 0"))
-        assertTrue("이어하기에서도 쪼개짐 자리를 -1 로 돌려야 합니다", resume.contains("splitPos = -1"))
+        assertTrue("이어하기에서도 임팩트 신호를 0 으로 돌려야 합니다", resume.contains("impactSeq = 0"))
+        assertTrue("이어하기에서도 임팩트 자리를 -1 로 돌려야 합니다", resume.contains("impactPos = -1"))
         assertTrue(
             "대국을 여는 곳마다 두 값을 붙여서 함께 돌려야 합니다",
-            Regex("splitSeq = 0\\s*\\n\\s*splitPos = -1").findAll(controller).count() >= 4
+            Regex("impactSeq = 0\\s*\\n\\s*impactPos = -1").findAll(controller).count() >= 4
         )
     }
 
     @Test
-    fun theScreenIgnoresAStaleSplitSignal() {
+    fun theScreenIgnoresAStaleImpactSignal() {
         val screen = File("src/main/java/com/ryujini/jinijanggi/ui/GameScreen.kt").readText()
         assertTrue(
-            "쪼개짐 자리가 없으면(=-1) 연출을 실행하지 않아야 합니다",
-            screen.contains("game.splitSeq <= 0 || game.splitPos < 0")
+            "임팩트 자리가 없으면(=-1) 연출을 실행하지 않아야 합니다",
+            screen.contains("game.impactSeq <= 0 || game.impactPos < 0")
         )
         val controller = File("src/main/java/com/ryujini/jinijanggi/game/GameController.kt").readText()
         // 새 대국·이어하기·시험용 판 모두 신호와 자리를 함께 돌립니다.
         assertEquals(
             "신호를 처음으로 돌리는 곳이 4군데(새 대국·이어하기·시험용 판·전체 초기화)여야 합니다",
             4,
-            Regex("splitSeq = 0").findAll(controller).count()
+            Regex("impactSeq = 0").findAll(controller).count()
         )
     }
 }

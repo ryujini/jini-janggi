@@ -35,8 +35,8 @@ class V112Test {
 
     @Test
     fun versionIs112() {
-        assertEquals("versionCode", 16, BuildConfig.VERSION_CODE)
-        assertEquals("1.0.14", BuildConfig.VERSION_NAME)
+        assertEquals("versionCode", 17, BuildConfig.VERSION_CODE)
+        assertEquals("1.0.15", BuildConfig.VERSION_NAME)
     }
 
     /* ---------------- 2. 고급 사활 ---------------- */

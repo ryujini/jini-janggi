@@ -12,7 +12,7 @@ import android.os.VibratorManager
  * 대국 중 손맛을 살리는 진동.
  *
  * 알을 집을 때는 가벼운 톡, 착수는 나무를 두드리는 묵직한 진동, 기물을 잡으면 강한 임팩트,
- * 차가 잡혀 판이 쪼개질 때는 이중 진동, 장군은 2연타, 대국이 끝나면 승·패에 맞춘 진동이 울립니다.
+ * 차(車)가 잡힐 때는 충격파에 맞춘 이중 진동, 장군은 2연타, 대국이 끝나면 승·패에 맞춘 진동이 울립니다.
  *
  * 폰이 **무음 모드**이면 아무 것도 울리지 않고, **진동 모드·일반 모드**에서는 확실하게 울립니다.
  */
@@ -23,7 +23,7 @@ object Haptics {
         PICK("알 선택"),
         MOVE("착수"),
         CAPTURE("기물 잡기"),
-        SPLIT("판 쪼개짐"),
+        IMPACT("차 잡기"),
         CHECK("장군"),
         WIN("승리"),
         LOSE("패배")
@@ -68,7 +68,7 @@ object Haptics {
         Kind.PICK -> longArrayOf(0, 16)
         Kind.MOVE -> longArrayOf(0, 26)
         Kind.CAPTURE -> longArrayOf(0, 34)
-        Kind.SPLIT -> longArrayOf(0, 24, 42, 44)
+        Kind.IMPACT -> longArrayOf(0, 26, 38, 58)
         Kind.CHECK -> longArrayOf(0, 28, 62, 42)
         Kind.WIN -> longArrayOf(0, 40, 50, 66, 50, 92)
         Kind.LOSE -> longArrayOf(0, 86, 64, 56)
@@ -79,7 +79,7 @@ object Haptics {
         Kind.PICK -> intArrayOf(0, 48)
         Kind.MOVE -> intArrayOf(0, 132)
         Kind.CAPTURE -> intArrayOf(0, 210)
-        Kind.SPLIT -> intArrayOf(0, 168, 0, 240)
+        Kind.IMPACT -> intArrayOf(0, 186, 0, 255)
         Kind.CHECK -> intArrayOf(0, 204, 0, 255)
         Kind.WIN -> intArrayOf(0, 138, 0, 190, 0, 255)
         Kind.LOSE -> intArrayOf(0, 176, 0, 88)

@@ -10,6 +10,7 @@ import com.google.android.gms.ads.interstitial.InterstitialAd
 import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
 import com.ryujini.jinijanggi.R
 import com.ryujini.jinijanggi.game.Outcome
+import com.ryujini.jinijanggi.net.NetworkPolicy
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -47,8 +48,9 @@ class InterstitialHelper(private val activity: Activity) {
         runCatching { activity.getString(R.string.admob_interstitial_id) }.getOrDefault("")
     }
 
-    /** 미리 불러 둡니다. 실패해도 조용히 넘어갑니다. */
+    /** 미리 불러 둡니다. 실패해도 조용히 넘어갑니다. '외부 인터넷 연결 허용' 이 꺼져 있으면 부르지 않습니다. */
     fun preload() {
+        if (!NetworkPolicy.isAllowed()) return
         if (ad != null || loading || unitId.isEmpty()) return
         loading = true
         try {
@@ -87,6 +89,12 @@ class InterstitialHelper(private val activity: Activity) {
         val fired = AtomicBoolean(false)
         val proceed = {
             if (fired.compareAndSet(false, true)) then()
+        }
+        // 외부 인터넷 연결이 꺼져 있으면 이미 받아 둔 광고도 띄우지 않습니다.
+        if (!NetworkPolicy.isAllowed()) {
+            ad = null
+            proceed()
+            return
         }
         val current = ad
         if (current == null) {

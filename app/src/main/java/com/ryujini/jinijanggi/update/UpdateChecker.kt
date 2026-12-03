@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.ryujini.jinijanggi.net.NetworkPolicy
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -72,8 +73,11 @@ object UpdateChecker {
 
     /* ---------------- 네트워크 ---------------- */
 
-    /** 최신 릴리스를 읽습니다. 실패하면 [java.io.IOException]. */
+    /** 최신 릴리스를 읽습니다. 실패하거나 '외부 인터넷 연결 허용' 이 꺼져 있으면 [java.io.IOException]. */
     fun fetchLatest(timeoutMs: Int = 8_000): ReleaseInfo {
+        if (!NetworkPolicy.isAllowed()) {
+            throw java.io.IOException("외부 인터넷 연결이 꺼져 있습니다")
+        }
         val conn = (URL(API_URL).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = timeoutMs
@@ -120,6 +124,9 @@ object UpdateChecker {
         onProgress: (Long, Long) -> Unit = { _, _ -> },
         isCancelled: () -> Boolean = { false }
     ): File {
+        if (!NetworkPolicy.isAllowed()) {
+            throw java.io.IOException("외부 인터넷 연결이 꺼져 있습니다")
+        }
         val url = info.apkUrl ?: throw java.io.IOException("릴리스에 APK 가 없습니다")
         val dir = updateDir(context)
         val target = File(dir, apkName(info.version))

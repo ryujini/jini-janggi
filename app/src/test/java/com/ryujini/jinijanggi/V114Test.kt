@@ -94,8 +94,8 @@ class V114Test {
 
     @Test
     fun versionIs114() {
-        assertEquals("versionCode", 16, BuildConfig.VERSION_CODE)
-        assertEquals("1.0.14", BuildConfig.VERSION_NAME)
+        assertEquals("versionCode", 17, BuildConfig.VERSION_CODE)
+        assertEquals("1.0.15", BuildConfig.VERSION_NAME)
     }
 
     /* ---------------- 2. 배경 효과 선택지 ---------------- */

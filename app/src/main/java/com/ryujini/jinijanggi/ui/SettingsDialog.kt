@@ -63,6 +63,7 @@ import com.ryujini.jinijanggi.game.Side
 import com.ryujini.jinijanggi.game.WeatherChoice
 import com.ryujini.jinijanggi.game.WeatherKind
 import com.ryujini.jinijanggi.game.WeatherRules
+import com.ryujini.jinijanggi.net.NetworkPolicy
 import androidx.core.content.ContextCompat
 import com.ryujini.jinijanggi.update.ReleaseInfo
 import com.ryujini.jinijanggi.update.UpdateChecker
@@ -288,6 +289,38 @@ fun SettingsDialog(
                 }
 
                 Spacer(Modifier.height(14.dp))
+                Label("인터넷")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("외부 인터넷 연결 허용", color = Ink.cream, fontSize = 13.sp)
+                        Text(
+                            if (game.internetAllowed) {
+                                "자동 업데이트 확인·광고 요청을 씁니다 · 끄면 대국·복기·사활·사진첩 같은 로컬 기능만 동작합니다"
+                            } else {
+                                "꺼짐 — 자동 업데이트·광고 요청을 멈췄습니다 · 대국·복기·사활·사진첩은 그대로 쓸 수 있습니다"
+                            },
+                            color = Ink.muted,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    Switch(
+                        modifier = Modifier.testTag("internetSwitch"),
+                        checked = game.internetAllowed,
+                        onCheckedChange = { game.setInternetAllowed(it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Ink.onAccent,
+                            checkedTrackColor = Ink.gold,
+                            uncheckedThumbColor = Ink.muted,
+                            uncheckedTrackColor = Ink.nightSoft
+                        )
+                    )
+                }
+
+                Spacer(Modifier.height(14.dp))
                 UpdateSection()
 
                 Spacer(Modifier.height(4.dp))
@@ -452,6 +485,17 @@ private fun UpdateSection() {
         fontSize = 11.sp
     )
     Spacer(Modifier.height(6.dp))
+
+    // '외부 인터넷 연결 허용' 이 꺼져 있으면 확인·내려받기 버튼을 보여 주지 않습니다.
+    if (!NetworkPolicy.isAllowed()) {
+        Text(
+            "외부 인터넷 연결이 꺼져 있어 업데이트를 확인하지 않습니다. 위의 스위치를 켜면 다시 확인합니다.",
+            color = Ink.muted,
+            fontSize = 11.sp,
+            lineHeight = 15.sp
+        )
+        return
+    }
 
     val waiting = blocked
     when {

@@ -57,9 +57,12 @@ import com.ryujini.jinijanggi.game.Piece
 import com.ryujini.jinijanggi.game.Rules
 import com.ryujini.jinijanggi.game.Side
 import com.ryujini.jinijanggi.game.WeatherKind
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.random.Random
 
 /** 대국 화면에서 지금 움직이고 있는 알. */
@@ -88,12 +91,14 @@ fun JanggiBoardView(
     boardStyle: BoardStyle = BoardStyle.PRESSED_WOOD,
     pieceStyle: PieceStyle = PieceStyle.IVORY_3D,
     anim: MoveAnimationUi? = null,
-    /** 차가 잡힐 때의 판 쪼개짐 정도(0 = 원래대로, 1 = 최대로 갈라짐). */
-    split: Float = 0f,
-    /** 쪼개짐 연출이 시작될 때마다 늘어나는 신호(조각 모양을 새로 만드는 씨앗). */
-    splitEvent: Int = 0,
-    /** 차가 잡힌 자리(판 번호 0..89). 이 자리 주변만 조각납니다. -1 이면 판 전체 기준. */
-    splitPos: Int = -1,
+    /** 차가 잡힐 때 퍼지는 충격파의 진행(0 = 없음, 1 = 다 퍼져 사라짐). */
+    impact: Float = 0f,
+    /** 임팩트가 시작될 때마다 늘어나는 신호(파편 모양을 새로 만드는 씨앗). */
+    impactEvent: Int = 0,
+    /** 차가 잡힌 자리(판 번호 0..89). 이 자리에서 충격파가 퍼집니다. -1 이면 그리지 않습니다. */
+    impactPos: Int = -1,
+    /** 마지막 수가 떨어진 직후의 짧은 강조 맥박(0 = 막 떨어짐, 1 = 잦아듦). */
+    landPulse: Float = 1f,
     /** 대국 중 찾아오는 날씨 — 판 가장자리에 눈·물기가 살짝 묻습니다. */
     weather: WeatherKind = WeatherKind.NONE,
     /** 판에 묻은 정도(0~1). 스멀스멀 올라갔다가 서서히 녹습니다. */
@@ -121,9 +126,6 @@ fun JanggiBoardView(
     val targetColor = if (onDark) Color(0xFFFF8F4D) else Color(0xFFE2551B)
     val pickColor = targetColor
 
-    // 차가 잡힐 때 찍어 두는 판 그림(연출 한 번에 한 장).
-    val splitCache = remember { SplitImageCache() }
-
     // 판을 누를 때 쓰는 콜백은 늘 **가장 최근 것**을 씁니다.
     // (pointerInput 은 key 가 그대로면 블록을 다시 시작하지 않아, 예전에는 처음 만든 콜백이 남아
     //  복기 화면의 '놓아보기'가 켜진 뒤에도 눌러도 아무 일이 없었습니다.)
@@ -142,13 +144,13 @@ fun JanggiBoardView(
     ) {
         val geo = Geo(size.width, size.height, boardDepth(boardStyle, size.width, size.height))
 
-        // 판을 그리는 한 벌의 그림 — 평소에는 화면에 바로, 쪼개질 때는 그림 한 장으로 찍어 둡니다.
+        // 판과 알을 그리는 한 벌의 그림 — 마지막 수 표시·충격파는 이 위에 따로 얹습니다.
         val scene: DrawScope.() -> Unit = {
             drawBoardWood(geo, boardStyle, wood)
             drawGrid(geo, boardStyle)
             drawPalaces(geo, boardStyle)
             drawFlowerDots(geo, boardStyle)
-            // 날씨 — 판 나무 위에 눈·물기가 살짝 묻습니다(알·격자선보다 아래에 그려 가리지 않습니다).
+            // 날씨 — 판 나무 위에 눈·물기가 살짝 묻힙니다(알·격자선보다 아래에 그려 가리지 않습니다).
             drawBoardWeather(geo, weather, wet, weatherSeed)
             drawLastMoveUnder(geo, boardStyle, lastMove, userSide)
             if (hint != null && !hint.isPass) drawHint(geo, hint, userSide)
@@ -206,7 +208,7 @@ fun JanggiBoardView(
                 drawPiece(geo, anim.piece, pos, geo.cell, pieceStyle, sprites)
             }
 
-            // 직전 수 표시는 알 뒤쪽의 은은한 원형 후광으로만 남깁니다(굵은 테 없음).
+            // 직전 수 표시는 알 위에 따로 얹습니다(drawLastMoveOver).
 
             // 장군 표시
             if (checkIndex >= 0) {
@@ -221,23 +223,13 @@ fun JanggiBoardView(
             }
         }
 
-        // 차가 잡힌 순간 — 잡힌 자리 **주변만** 그림 한 장으로 찍어 조각내고,
-        // 나머지 판은 그대로 둔 채 조각들이 갈라졌다가 제자리로 돌아옵니다.
-        if (split > 0.002f) {
-            val key = "$splitEvent|$splitPos|${size.width.toInt()}x${size.height.toInt()}|" +
-                "${boardStyle.name}|${pieceStyle.name}"
-            var shot = splitCache.get(key)
-            if (shot == null) {
-                shot = captureScene(scene)
-                splitCache.put(key, shot)
-            }
-            scene()
-            val pos = if (splitPos >= 0) splitPos else Rules.index(Board.WIDTH / 2, Board.HEIGHT / 2)
-            drawLocalSplit(shot, split, splitEvent, geo, pos, userSide)
-            return@Canvas
-        }
-
         scene()
+
+        // 마지막 수 표시는 알 **위에** 얹어, 장기판·알과 어우러지면서도 한눈에 띄게 합니다.
+        drawLastMoveOver(geo, board, boardStyle, lastMove, userSide, landPulse)
+
+        // 차가 잡힌 순간 — 잡힌 자리에서 충격파·섬광·파편이 한 번 퍼지고 사라집니다.
+        if (impact > 0.001f) drawChariotImpact(geo, impact, impactEvent, impactPos, userSide)
     }
 }
 
@@ -253,155 +245,116 @@ private fun easeInOut(t: Float): Float {
     return x * x * (3f - 2f * x)
 }
 
-/* ---------------- 차가 잡힐 때 판 쪼개짐 ---------------- */
-
-/** 쪼개짐 연출에 쓸 판 그림 한 장을 기억해 둡니다(연출마다 한 번만 그림). */
-private class SplitImageCache {
-    private var key: String = ""
-    private var image: ImageBitmap? = null
-
-    fun get(key: String): ImageBitmap? = if (this.key == key) image else null
-
-    fun put(key: String, shot: ImageBitmap) {
-        this.key = key
-        this.image = shot
-    }
-}
-
-/** 지금 판을 그대로 그림 한 장(ImageBitmap)으로 찍습니다. */
-private fun DrawScope.captureScene(scene: DrawScope.() -> Unit): ImageBitmap {
-    val w = size.width.roundToInt().coerceAtLeast(1)
-    val h = size.height.roundToInt().coerceAtLeast(1)
-    val image = ImageBitmap(w, h)
-    val canvas = androidx.compose.ui.graphics.Canvas(image)
-    androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
-        density = this,
-        layoutDirection = layoutDirection,
-        canvas = canvas,
-        size = Size(w.toFloat(), h.toFloat())
-    ) {
-        scene()
-    }
-    return image
-}
+/* ---------------- 차(車)가 잡힐 때의 충격파 임팩트 ---------------- */
 
 /**
- * 차가 잡힌 자리 **주변(반경 약 2칸 반)** 만 조각나게 그립니다.
+ * 차가 잡힌 자리에서 **한 번 크게 터지는 충격파**를 그립니다.
  *
- * 판 전체는 멀쩡히 그대로 있고, 잡힌 자리 둘레의 원형 구역만 잘게 쪼개져
- * 바깥으로 밀려났다가([split] 1 = 가장 벌어짐) 다시 제자리에 맞춰집니다.
- * 그래서 연출이 끝나면([split] 0) 판은 처음 모습 그대로 돌아옵니다.
+ * 예전(v1.0.13 까지)의 '판 쪼개짐'은 판 그림을 찍어 조각내는 방식이라 화면이 지저분해지고
+ * 조각 이음매가 눈에 띄었습니다. v1.0.14 부터는 판을 건드리지 않고, 잡힌 자리 위에
+ * **짧은 섬광 → 두 겹 충격파 테 → 사방으로 튀는 불꽃·파편**만 얹어 묵직하고 깔끔하게 보여 줍니다.
+ *
+ * [progress] 는 0(터지기 직전) → 1(다 퍼져 사라짐) 이고, 1 이 되면 아무것도 남지 않습니다.
  */
-private fun DrawScope.drawLocalSplit(
-    image: ImageBitmap,
-    split: Float,
-    seed: Int,
+private fun DrawScope.drawChariotImpact(
     geo: Geo,
+    progress: Float,
+    seed: Int,
     pos: Int,
     userSide: Side
 ) {
-    val sc = split.coerceIn(0f, 1f)
-    if (sc <= 0.002f) return
-    val center = geo.point(Rules.xOf(pos), Rules.yOf(pos), userSide)
-    val radius = geo.cell * 2.35f
-    val left = (center.x - radius).coerceAtLeast(0f)
-    val top = (center.y - radius).coerceAtLeast(0f)
-    val right = (center.x + radius).coerceAtMost(size.width)
-    val bottom = (center.y + radius).coerceAtMost(size.height)
-    if (right - left <= 1f || bottom - top <= 1f) return
-    val box = Rect(left, top, right, bottom)
+    val p = progress.coerceIn(0f, 1f)
+    if (p <= 0.001f || p >= 0.999f) return
+    val safePos = if (pos >= 0) pos else Rules.index(Board.WIDTH / 2, Board.HEIGHT / 2)
+    val c = geo.point(Rules.xOf(safePos), Rules.yOf(safePos), userSide)
+    val cell = geo.cell
+    val fade = 1f - p
+    // 퍼져 나가는 정도 — 처음엔 빠르게, 끝에서 부드럽게 잦아듭니다.
+    val e = 1f - (1f - p) * (1f - p)
+    val rnd = Random(seed * 9173 + safePos * 53 + 7)
 
-    // 부서지는 자리에서 새어 나오는 빛 — 둘레가 자연스럽게 이어집니다.
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                Color(0xFFFFE6B0).copy(alpha = 0.13f * sc),
-                Color(0xFFFFD98A).copy(alpha = 0.06f * sc),
-                Color(0x00000000)
-            ),
-            center = center,
-            radius = radius * 1.25f
-        ),
-        radius = radius * 1.25f,
-        center = center
-    )
-
-    // 조각 사이로 드러나는 틈 — 판이 갈라진 자리에서 안쪽이 어둡게 가라앉습니다.
-    clipPath(Path().apply { addOval(box) }) {
-        drawRect(
+    // 0) 찰나의 섬광 — 잡힌 자리가 하얗게 번쩍입니다(아주 짧게).
+    val flash = (1f - p / 0.30f).coerceIn(0f, 1f)
+    if (flash > 0f) {
+        drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFF4A3413).copy(alpha = 0.55f * sc),
-                    Color(0xFF120B04).copy(alpha = 0.75f * sc)
+                    Color.White.copy(alpha = 0.90f * flash),
+                    Color(0xFFFFE7A8).copy(alpha = 0.55f * flash),
+                    Color(0x00FFE7A8)
                 ),
-                center = center,
-                radius = radius
-            )
+                center = c,
+                radius = cell * 1.05f
+            ),
+            radius = cell * 1.05f,
+            center = c
         )
     }
 
-    val cols = 4
-    val rows = 4
-    val rnd = Random(seed * 7919 + pos * 131 + 17)
-    val maxShift = geo.cell * 0.44f
-    val wobble = FloatArray(cols * rows) { rnd.nextFloat() }
-    clipPath(Path().apply { addOval(box) }) {
-        for (r in 0 until rows) {
-            for (c in 0 until cols) {
-                val sl = box.left + box.width * c / cols
-                val sr = box.left + box.width * (c + 1) / cols
-                val st = box.top + box.height * r / rows
-                val sb = box.top + box.height * (r + 1) / rows
-                val srcX = sl.roundToInt().coerceIn(0, image.width)
-                val srcY = st.roundToInt().coerceIn(0, image.height)
-                val srcR = sr.roundToInt().coerceIn(0, image.width)
-                val srcB = sb.roundToInt().coerceIn(0, image.height)
-                if (srcR - srcX <= 0 || srcB - srcY <= 0) continue
-                // 잡힌 자리에서 바깥으로 밀려나는 방향 + 조각마다 제각각인 흔들림
-                val dx0 = (sl + sr) / 2f - center.x
-                val dy0 = (st + sb) / 2f - center.y
-                val dist = kotlin.math.hypot(dx0, dy0).coerceAtLeast(geo.cell * 0.25f)
-                val w = wobble[r * cols + c]
-                val push = 0.55f + w * 0.95f
-                // 조각마다 제각각 흔들려, 틈이 격자처럼 보이지 않고 부서진 판처럼 보입니다.
-                val jitterX = (rnd.nextFloat() - 0.5f) * 0.85f * maxShift * sc
-                val jitterY = (rnd.nextFloat() - 0.5f) * 0.85f * maxShift * sc
-                val dx = (dx0 / dist) * maxShift * sc * push + jitterX
-                val dy = (dy0 / dist) * maxShift * sc * push + jitterY
-                val dstW = (sr - sl).roundToInt().coerceAtLeast(1)
-                val dstH = (sb - st).roundToInt().coerceAtLeast(1)
-                drawImage(
-                    image = image,
-                    srcOffset = IntOffset(srcX, srcY),
-                    srcSize = IntSize(srcR - srcX, srcB - srcY),
-                    dstOffset = IntOffset((sl + dx).roundToInt(), (st + dy).roundToInt()),
-                    dstSize = IntSize(dstW, dstH),
-                    filterQuality = FilterQuality.Low
-                )
-            }
-        }
-    }
-
-    // 조각난 둘레에 맴도는 옅은 빛 — 잘린 자리가 도드라지지 않게
+    // 1) 충격파 테 두 겹 — 바깥은 묵직한 금빛, 안쪽은 밝은 흰빛.
+    val outerR = cell * (0.30f + 2.55f * e)
     drawCircle(
-        color = Color(0xFFFFE9B8).copy(alpha = 0.12f * sc),
-        radius = radius,
-        center = center,
-        style = Stroke(width = geo.cell * 0.05f)
+        color = Color(0xFF241505).copy(alpha = 0.30f * fade),
+        radius = outerR,
+        center = c,
+        style = Stroke(width = cell * 0.15f * fade + 1.2f)
     )
-    // 갈라진 틈으로 비치는 어두운 금 — 조각이 떨어져 나간 느낌을 더합니다.
+    drawCircle(
+        color = Color(0xFFFFD06A).copy(alpha = 0.88f * fade),
+        radius = outerR,
+        center = c,
+        style = Stroke(width = cell * 0.105f * fade + 1.2f)
+    )
+    drawCircle(
+        color = Color(0xFFFFF3D0).copy(alpha = 0.60f * fade),
+        radius = cell * (0.22f + 1.55f * e),
+        center = c,
+        style = Stroke(width = cell * 0.052f * fade + 1f)
+    )
+
+    // 2) 가운데에 남는 잔광 — 맞은 자리가 아직 뜨겁습니다.
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                Color(0xFF2A1B08).copy(alpha = 0.10f * sc),
-                Color(0x002A1B08)
+                Color(0xFFFFD98A).copy(alpha = 0.34f * fade),
+                Color(0x00FFD98A)
             ),
-            center = center,
-            radius = radius * 0.95f
+            center = c,
+            radius = cell * 0.85f
         ),
-        radius = radius * 0.95f,
-        center = center
+        radius = cell * 0.85f,
+        center = c
     )
+
+    // 3) 사방으로 튀는 불꽃 — 잡힌 자리에서 바깥으로 뻗었다가 사라집니다.
+    val rays = 14
+    for (i in 0 until rays) {
+        val ang = (i / rays.toFloat()) * 2f * PI.toFloat() + rnd.nextFloat() * 0.22f
+        val start = cell * (0.28f + 0.80f * e)
+        val len = cell * (0.12f + 0.60f * fade) * (0.55f + rnd.nextFloat() * 0.85f)
+        val x0 = c.x + kotlin.math.cos(ang) * start
+        val y0 = c.y + kotlin.math.sin(ang) * start
+        val x1 = c.x + kotlin.math.cos(ang) * (start + len)
+        val y1 = c.y + kotlin.math.sin(ang) * (start + len)
+        drawLine(
+            color = Color(0xFFFFE7A8).copy(alpha = 0.80f * fade),
+            start = Offset(x0, y0),
+            end = Offset(x1, y1),
+            strokeWidth = cell * 0.048f * fade + 1f,
+            cap = StrokeCap.Round
+        )
+    }
+
+    // 4) 작은 파편 — 살짝 아래로 떨어지는 느낌으로 흩어집니다.
+    repeat(8) {
+        val ang = rnd.nextFloat() * 2f * PI.toFloat()
+        val dist = cell * (0.35f + 1.30f * e) * (0.55f + rnd.nextFloat() * 0.7f)
+        val drop = cell * 0.45f * p * p
+        val x = c.x + kotlin.math.cos(ang) * dist
+        val y = c.y + kotlin.math.sin(ang) * dist + drop
+        val r = cell * (0.020f + rnd.nextFloat() * 0.022f) * (0.4f + fade)
+        drawCircle(Color(0xFFFFD06A).copy(alpha = 0.70f * fade), r, Offset(x, y))
+    }
 }
 
 /* ---------------- 판 그리기 ---------------- */
@@ -1020,62 +973,115 @@ private fun DrawScope.drawFlowerDots(geo: Geo, style: BoardStyle) {
     }
 }
 
-/* ---------------- 직전 수 표시 ---------------- */
+/* ---------------- 직전 수 표시 (마지막에 둔 수) ---------------- */
 
 private val lastGold = Color(0xFFFFC95E)
 private val glowWhite = Color(0xFFFFF6E0)
 
 /**
- * 마지막으로 둔 알의 표시.
- * 굵은 팔각 테두리 대신, 알 **뒤쪽**에 은은한 하얀·금빛 원형 후광을 퍼뜨립니다.
- * - 도착 칸: 알보다 큰 부드러운 빛무리 + 아주 가느다란 금빛 링(윤곽)
- * - 출발 칸: 작고 옅은 점 하나
+ * 마지막으로 둔 알의 **아래쪽** 표시 — 판과 어우러지는 은은한 온기.
+ *
+ * 굵은 테는 여기서 그리지 않습니다. 판 위에서 시인성을 내는 테·브래킷은 알 위에 얹는
+ * [drawLastMoveOver] 가 맡고, 여기서는 알 뒤로 번지는 부드러운 빛과 출발 칸 표시만 남깁니다.
+ * 그래서 금빛 테가 판 나무·격자선과 부딪히지 않고, 마지막 수만 조용히 도드라집니다.
  */
 private fun DrawScope.drawLastMoveUnder(geo: Geo, style: BoardStyle, m: Move?, userSide: Side) {
     if (m == null || m.isPass) return
     val from = geo.point(m.fx, m.fy, userSide)
     val to = geo.point(m.tx, m.ty, userSide)
 
-    // 1) 넓게 퍼지는 후광 — 하얀 빛에서 금빛으로
+    // 1) 도착 칸 둘레의 넓고 부드러운 온기 — 하얀 빛에서 금빛으로 잦아듭니다.
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                glowWhite.copy(alpha = if (style.photo) 0.80f else 0.62f),
-                lastGold.copy(alpha = 0.50f),
-                lastGold.copy(alpha = 0.16f),
-                Color(0x00000000)
+                glowWhite.copy(alpha = if (style.photo) 0.40f else 0.30f),
+                lastGold.copy(alpha = 0.22f),
+                Color(0x00FFC95E)
             ),
             center = to,
-            radius = geo.cell * 0.92f
+            radius = geo.cell * 0.88f
         ),
-        radius = geo.cell * 0.92f,
+        radius = geo.cell * 0.88f,
         center = to
     )
-    // 2) 알 바로 뒤의 밝은 중심
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.34f),
-                Color.White.copy(alpha = 0.10f),
-                Color(0x00000000)
-            ),
-            center = to,
-            radius = geo.cell * 0.58f
-        ),
-        radius = geo.cell * 0.58f,
-        center = to
-    )
-    // 3) 후광의 윤곽 — 아주 가느다란 금빛 링
-    drawCircle(
-        lastGold.copy(alpha = 0.60f),
-        geo.cell * 0.548f,
-        to,
-        style = Stroke(geo.cell * 0.019f)
-    )
-    // 4) 출발 칸 — 작고 옅은 점
-    drawCircle(lastGold.copy(alpha = 0.32f), geo.cell * 0.10f, from)
+
+    // 2) 출발 칸 — 작고 깔끔한 점 하나(어두운 테 + 금빛 점).
+    drawCircle(Color(0xFF2A1B08).copy(alpha = 0.22f), geo.cell * 0.105f, from)
+    drawCircle(lastGold.copy(alpha = 0.42f), geo.cell * 0.062f, from)
 }
 
+/**
+ * 마지막으로 둔 알의 **위쪽** 강조 — 한눈에 딱 띄되 판과 어우러지게.
+ *
+ * - 알 바로 바깥에 어두운 헤어라인 + 금빛 테를 겹쳐, 밝은 원목에서도 짙은 판에서도 윤곽이 또렷합니다.
+ * - 네 모서리에 짧은 금빛 브래킷을 두어 '어느 칸에 둔 수인지'가 한 번에 읽힙니다.
+ * - 수가 떨어진 직후에는 [landPulse] 로 금빛 테가 한 번 퍼지며 잦아듭니다(0 = 막 떨어짐, 1 = 잦아듦).
+ */
+private fun DrawScope.drawLastMoveOver(
+    geo: Geo,
+    board: Board,
+    style: BoardStyle,
+    m: Move?,
+    userSide: Side,
+    landPulse: Float
+) {
+    if (m == null || m.isPass) return
+    val to = geo.point(m.tx, m.ty, userSide)
+    val piece = board.at(m.tx, m.ty)
+    val scale = piece?.let { pieceScale(it.kind) } ?: 0.86f
+    val r = geo.cell * 0.5f * scale
+
+    // 0) 수가 떨어진 직후 한 번 퍼지는 금빛 물결 — 시선을 끌고 곧 잦아듭니다.
+    val p = landPulse.coerceIn(0f, 1f)
+    if (p < 0.995f) {
+        val e = 1f - (1f - p) * (1f - p)
+        drawCircle(
+            color = lastGold.copy(alpha = 0.50f * (1f - p)),
+            radius = r * (1.02f + 0.46f * e),
+            center = to,
+            style = Stroke(width = geo.cell * 0.040f * (1f - p) + 1f)
+        )
+    }
+
+    // 1) 어두운 헤어라인 — 어떤 판·알 색에서도 테가 떠 보이게 받쳐 줍니다.
+    drawCircle(
+        color = Color(0xFF241505).copy(alpha = 0.42f),
+        radius = r * 1.055f,
+        center = to,
+        style = Stroke(width = geo.cell * 0.046f)
+    )
+    // 2) 금빛 테 — 알 바로 바깥의 또렷한 한 줄.
+    drawCircle(
+        color = lastGold.copy(alpha = 0.95f),
+        radius = r * 1.035f,
+        center = to,
+        style = Stroke(width = geo.cell * 0.024f)
+    )
+    // 3) 테 안쪽의 옅은 흰 빛 — 알과 테 사이가 부드럽게 이어집니다.
+    drawCircle(
+        color = Color.White.copy(alpha = 0.30f),
+        radius = r * 0.995f,
+        center = to,
+        style = Stroke(width = geo.cell * 0.012f)
+    )
+
+    // 4) 칸의 네 모서리에 놓는 짧은 금빛 브래킷 — 어느 칸에 둔 수인지 또렷하게 짚어 줍니다.
+    val d = geo.cell * 0.500f
+    val arm = geo.cell * 0.155f
+    val w = geo.cell * 0.026f
+    for (sx in intArrayOf(-1, 1)) for (sy in intArrayOf(-1, 1)) {
+        val cx = to.x + sx * d
+        val cy = to.y + sy * d
+        val xa = cx - sx * arm
+        val ya = cy - sy * arm
+        // 어두운 밑선 → 금빛 윗선 순서로 그려 가느다란 입체감을 줍니다.
+        val dark = Color(0xFF241505).copy(alpha = 0.38f)
+        drawLine(dark, Offset(xa, cy), Offset(cx, cy), w * 1.6f, cap = StrokeCap.Round)
+        drawLine(dark, Offset(cx, cy), Offset(cx, ya), w * 1.6f, cap = StrokeCap.Round)
+        drawLine(lastGold.copy(alpha = 0.92f), Offset(xa, cy), Offset(cx, cy), w, cap = StrokeCap.Round)
+        drawLine(lastGold.copy(alpha = 0.92f), Offset(cx, cy), Offset(cx, ya), w, cap = StrokeCap.Round)
+    }
+}
 
 /**
  * 이동 가능한 빈 칸 표시 — 작고 깔끔한 주황-붉은 4모서리 브래킷.

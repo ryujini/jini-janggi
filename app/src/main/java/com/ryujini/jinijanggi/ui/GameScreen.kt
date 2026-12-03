@@ -68,6 +68,7 @@ import com.ryujini.jinijanggi.game.WeatherRules
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -201,12 +202,30 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
         shake.animateTo(0f, tween(90))
     }
 
-    // 차가 잡혀 쪼개짐 신호가 올라온 뒤 판이 여러 조각으로 갈라졌다가(약 0.8초) 반드시 원래대로 돌아옵니다.
-    // 새 대국·재대국에서 신호는 0 으로, 자리는 -1 로 함께 돌아가므로 오래된 신호로 연출이 터지지 않습니다.
-    val split = remember { Animatable(0f) }
-    LaunchedEffect(game.splitSeq) {
-        if (game.splitSeq <= 0 || game.splitPos < 0) return@LaunchedEffect
-        SplitAnimation.run(split)
+    // 차가 잡히면 잡힌 자리에서 충격파가 퍼지고, 판이 짧게 묵직하게 흔들립니다.
+    // 신호가 올라오면 잡힌 자리가 있을 때만 한 번 터지고, 끝나면 반드시 0 으로 돌아옵니다.
+    val impact = remember { Animatable(0f) }
+    val chariotShake = remember { Animatable(0f) }
+    LaunchedEffect(game.impactSeq) {
+        if (game.impactSeq <= 0 || game.impactPos < 0) return@LaunchedEffect
+        ChariotImpact.run(impact)
+    }
+    LaunchedEffect(game.impactSeq) {
+        if (game.impactSeq <= 0 || game.impactPos < 0) return@LaunchedEffect
+        chariotShake.snapTo(0f)
+        try {
+            chariotShake.animateTo(1f, tween(ChariotImpact.SHAKE_MS.toInt(), easing = LinearEasing))
+        } finally {
+            chariotShake.snapTo(0f)
+        }
+    }
+
+    // 마지막 수가 떨어진 직후의 짧은 강조 맥박 — 새 수마다 0 에서 1 로 잦아듭니다.
+    val landPulse = remember { Animatable(1f) }
+    LaunchedEffect(game.animSeq) {
+        if (game.anim == null) return@LaunchedEffect
+        landPulse.snapTo(0f)
+        landPulse.animateTo(1f, tween(LAND_PULSE_MS, easing = FastOutSlowInEasing))
     }
 
     Box(
@@ -261,9 +280,10 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                     boardStyle = game.boardStyle,
                     pieceStyle = game.pieceStyle,
                     anim = animUi,
-                    split = split.value,
-                    splitEvent = game.splitSeq,
-                    splitPos = game.splitPos,
+                    impact = impact.value,
+                    impactEvent = game.impactSeq,
+                    impactPos = game.impactPos,
+                    landPulse = landPulse.value,
                     weather = if (game.weatherChoice.isFixed) {
                         game.weatherChoice.kind ?: WeatherKind.NONE
                     } else {
@@ -282,7 +302,12 @@ fun GameScreen(game: GameController, ads: InterstitialHelper?, onLeave: () -> Un
                     modifier = Modifier
                         .size(boardW, boardH)
                         .align(Alignment.Center)
-                        .graphicsLayer { translationX = shake.value * 7f }
+                        .graphicsLayer {
+                            val c = chariotShake.value
+                            // 잦아드는 진동 — 충격 뒤 판이 두어 번 크게 흔들리며 멈춥니다.
+                            translationX = shake.value * 7f + sin(c * (6f * PI).toFloat()) * 9f * (1f - c)
+                            translationY = cos(c * (7f * PI).toFloat()) * 7f * (1f - c)
+                        }
                 )
                 // 눈송이·빗줄기·꽃잎·낙엽은 판 위에 그립니다(알과 격자선을 가리지 않게 가늘게).
                 val overlayModifier = Modifier
@@ -482,6 +507,9 @@ private const val LOSE_AD_DELAY_MS = 1600L
 private const val REWARD_FADE_IN_MS = 320
 private const val REWARD_HOLD_MS = 2_000L
 private const val REWARD_FADE_OUT_MS = 620
+
+/** 마지막 수가 떨어진 직후 강조 테가 한 번 퍼지며 잦아드는 시간(ms). */
+private const val LAND_PULSE_MS = 700
 
 @Composable
 private fun CheckBanner(seq: Int) {

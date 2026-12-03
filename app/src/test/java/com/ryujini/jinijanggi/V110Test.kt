@@ -96,45 +96,47 @@ class V110Test {
     }
 
     @Test
-    fun splitRemembersWhereTheChariotWasTakenAndReturnsToNormal() {
+    fun impactRemembersWhereTheChariotWasTaken() {
         val game = controller()
         game.placeForTest(chariotCapture(), Side.CHO)
-        assertEquals(-1, game.splitPos)
-        val before = game.splitSeq
+        assertEquals(-1, game.impactPos)
+        val before = game.impactSeq
         game.onSquare(Rules.index(5, 3))
         game.onSquare(Rules.index(5, 5))
-        assertEquals("차가 잡히면 연출 신호가 늘어납니다", before + 1, game.splitSeq)
-        assertEquals("잡힌 자리를 기억해야 합니다", Rules.index(5, 5), game.splitPos)
+        assertEquals("차가 잡히면 연출 신호가 늘어납니다", before + 1, game.impactSeq)
+        assertEquals("잡힌 자리를 기억해야 합니다", Rules.index(5, 5), game.impactPos)
         game.close()
     }
 
     @Test
-    fun ordinaryCaptureDoesNotSplitTheBoard() {
+    fun ordinaryCaptureHasNoChariotImpact() {
         val game = controller()
         game.placeForTest(chariotCapture(), Side.CHO)
-        val before = game.splitSeq
+        val before = game.impactSeq
         // 차가 아닌 기물(졸)을 잡는 자리로 바꿔 둡니다.
         game.onSquare(Rules.index(0, 0))
-        assertEquals("차를 고르지 않으면 연출이 없습니다", before, game.splitSeq)
-        assertEquals(-1, game.splitPos)
+        assertEquals("차를 고르지 않으면 연출이 없습니다", before, game.impactSeq)
+        assertEquals(-1, game.impactPos)
         game.close()
     }
 
     @Test
-    fun boardSplitsOnlyAroundTheCapturedSquare() {
+    fun chariotImpactDrawsShockwaveAtTheCapturedSquare() {
         val source = File("src/main/java/com/ryujini/jinijanggi/ui/JanggiBoard.kt").readText()
-        assertTrue("잡힌 자리를 받아야 합니다", source.contains("splitPos: Int = -1"))
-        assertTrue("국소 쪼개짐을 그리는 함수가 있어야 합니다", source.contains("drawLocalSplit"))
-        // 반경은 약 2칸 반 — 판 전체가 아니라 그 주변만 조각냅니다.
-        assertTrue(source.contains("geo.cell * 2.35f"))
+        assertTrue("잡힌 자리를 받아야 합니다", source.contains("impactPos: Int = -1"))
+        assertTrue("충격파를 그리는 함수가 있어야 합니다", source.contains("drawChariotImpact"))
+        // 판 전체가 아니라 잡힌 자리에서 퍼지는 충격파여야 합니다(예전 판 쪼개짐 코드는 없어야 합니다).
+        assertTrue(source.contains("cell * (0.30f + 2.55f * e)"))
+        assertFalse(source.contains("drawLocalSplit"))
+        assertFalse(source.contains("captureScene"))
     }
 
-    /* ---------------- 3. 전용 "헉!" 효과음 ---------------- */
+    /* ---------------- 3. 차(車) 충격 효과음 ---------------- */
 
     @Test
-    fun gaspSoundIsBundledAndWiredToTheChariotCapture() {
+    fun impactSoundIsBundledAndWiredToTheChariotCapture() {
         val res = context().resources
-        val raw = res.openRawResource(SoundFx.gaspRes)
+        val raw = res.openRawResource(SoundFx.impactRes)
         val bytes = raw.readBytes()
         raw.close()
         assertTrue("효과음 파일이 너무 작습니다: ${bytes.size}", bytes.size > 30_000)
@@ -142,11 +144,15 @@ class V110Test {
         assertEquals("RIFF".toByteArray().toList(), bytes.take(4))
         assertEquals("WAVE".toByteArray().toList(), bytes.slice(8..11))
         // 일반 잡기음과 다른 파일을 씁니다.
-        assertTrue(SoundFx.gaspRes != R.raw.stone_capture && SoundFx.gaspRes != R.raw.piece_capture)
+        assertTrue(SoundFx.impactRes != R.raw.stone_capture && SoundFx.impactRes != R.raw.piece_capture)
+        // 44.1kHz 16bit 모노, 0.3~1초 길이의 짧은 타격음.
+        val frames = bytes.size - 44
+        val seconds = frames / 2.0 / 44100.0
+        assertTrue("충격음 길이가 어색합니다: $seconds 초", seconds in 0.2..1.2)
         val game = File("src/main/java/com/ryujini/jinijanggi/game/GameController.kt").readText()
         assertTrue(
-            "차가 잡히면 일반 잡기음 대신 전용 소리를 냅니다",
-            game.contains("if (chariotFell) SoundFx.gasp(sound) else SoundFx.move(sound, hit, soundStyle)")
+            "차가 잡히면 일반 잡기음 대신 묵직한 충격음을 냅니다",
+            game.contains("if (chariotFell) SoundFx.impact(sound) else SoundFx.move(sound, hit, soundStyle)")
         )
     }
 
