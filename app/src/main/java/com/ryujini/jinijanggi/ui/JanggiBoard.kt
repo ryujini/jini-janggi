@@ -1043,9 +1043,12 @@ private fun DrawScope.drawLastMoveOver(
         )
     }
 
-    // 1) 어두운 헤어라인 — 어떤 판·알 색에서도 테가 떠 보이게 받쳐 줍니다.
+    // 1) 받침 테 — 밝은 판에서는 어두운 헤어라인, 짙은 판에서는 밝은 빛 테로 받쳐
+    //    어떤 판·알 색에서도 금빛 테가 떠 보이게 합니다.
+    val onDark = style.face[1].luminance() < 0.42f
     drawCircle(
-        color = Color(0xFF241505).copy(alpha = 0.42f),
+        color = if (onDark) Color(0xFFFFF3D0).copy(alpha = 0.34f)
+        else Color(0xFF241505).copy(alpha = 0.45f),
         radius = r * 1.055f,
         center = to,
         style = Stroke(width = geo.cell * 0.046f)
